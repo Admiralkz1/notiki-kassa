@@ -45,6 +45,8 @@ namespace Notikikassa.Data.Tests
                 var local = e.Clock.UtcNow.ToLocalTime();
                 Assert.Equal(SaleNumber.Format(local, 1), s1.SaleNumber);
                 Assert.Equal(SaleNumber.Format(local, 2), s2.SaleNumber);
+                Assert.NotEqual(0, s1.Items[0].Id); // id строк проставляются репозиторием
+                Assert.NotEqual(s1.Items[0].Id, s2.Items[0].Id);
                 Assert.Equal(2, e.Count("sales"));
                 Assert.Equal(2, e.Count("sale_items"));
                 var shift = e.Shifts.GetOpen(e.Owner);

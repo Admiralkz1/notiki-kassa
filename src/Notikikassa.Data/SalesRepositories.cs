@@ -39,6 +39,7 @@ namespace Notikikassa.Data
                             "@s", sale.Id, "@ci", i.CatalogItemId, "@n", i.ItemNameSnapshot, "@ty", i.ItemTypeSnapshot == ItemType.Service ? "service" : "product",
                             "@sku", i.SkuSnapshot, "@q", i.Quantity, "@p", i.UnitPrice.Minor, "@co", i.UnitCost.HasValue ? (object)i.UnitCost.Value.Minor : null, "@lt", i.LineTotal.Minor))
                             cmd.ExecuteNonQuery();
+                        i.Id = Sql.LastId(c);
                         i.SaleId = sale.Id;
                     }
                     tx.Commit();
