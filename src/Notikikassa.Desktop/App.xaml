@@ -63,7 +63,8 @@
         </DockPanel>
         <ScrollViewer Grid.Column="1" Visibility="{Binding EditorVisibility}">
           <StackPanel>
-            <Button Content="Новая позиция" Command="{Binding NewCommand}"/>
+            <TextBlock Text="{Binding EditorTitle}" FontSize="20" FontWeight="Bold" TextWrapping="Wrap" Margin="0,0,0,8"/>
+            <Button Content="Отмена / новая позиция" Command="{Binding NewCommand}"/>
             <Button Content="Новая категория" Command="{Binding NewCategoryCommand}"/>
             <TextBlock Text="Тип"/><ComboBox FontSize="16" Margin="0,4,0,12" ItemsSource="{Binding Types}" SelectedItem="{Binding EditType}"/>
             <TextBlock Text="Категория"/><ComboBox FontSize="16" Margin="0,4,0,12" ItemsSource="{Binding Categories}" DisplayMemberPath="Name" SelectedItem="{Binding EditCategory}"/>
@@ -76,7 +77,7 @@
             <CheckBox Content="Активна" IsChecked="{Binding EditActive}" FontSize="16" Margin="0,0,0,8"/>
             <Button Content="Выбрать фото…" Command="{Binding PickImageCommand}"/>
             <TextBlock Style="{StaticResource Err}" Text="{Binding Error}"/>
-            <Button Content="Сохранить" Command="{Binding SaveCommand}"/>
+            <Button Content="{Binding SaveText}" Command="{Binding SaveCommand}"/>
           </StackPanel>
         </ScrollViewer>
       </Grid>

@@ -24,7 +24,7 @@ namespace Notikikassa.Desktop.ViewModels
     {
         private readonly AppServices _ctx; private readonly User _user;
         private string _search = ""; private Category _filter; private ItemRow _selected; private string _error;
-        private CatalogItem _editing = new CatalogItem(); private string _pendingImage;
+        private readonly CatalogEditor _editor = new CatalogEditor(); private string _pendingImage;
 
         public ObservableCollection<ItemRow> Items { get; } = new ObservableCollection<ItemRow>();
         public ObservableCollection<Category> Categories { get; } = new ObservableCollection<Category>();
@@ -42,6 +42,9 @@ namespace Notikikassa.Desktop.ViewModels
 
         public ItemRow Selected { get => _selected; set { if (Set(ref _selected, value) && value != null) Load(value.Item); } }
 
+        public string EditorTitle => _editor.Title;
+        public string SaveText => _editor.SaveText;
+
         public RelayCommand NewCommand { get; }
         public RelayCommand NewCategoryCommand { get; }
         public RelayCommand PickImageCommand { get; }
@@ -50,7 +53,7 @@ namespace Notikikassa.Desktop.ViewModels
         public CatalogViewModel(AppServices ctx, User user)
         {
             _ctx = ctx; _user = user;
-            NewCommand = new RelayCommand(() => Load(new CatalogItem()));
+            NewCommand = new RelayCommand(StartNew);
             NewCategoryCommand = new RelayCommand(NewCategory);
             PickImageCommand = new RelayCommand(PickImage);
             SaveCommand = new RelayCommand(Save);
@@ -72,14 +75,20 @@ namespace Notikikassa.Desktop.ViewModels
 
         private void Load(CatalogItem i)
         {
-            _editing = i; _pendingImage = null;
+            _editor.Begin(i); _pendingImage = null;
             EditType = i.Type; EditCategory = null;
             foreach (var c in Categories) if (c.Id == i.CategoryId) EditCategory = c;
             EditName = i.Name; EditSku = i.Sku; EditBarcode = i.Barcode; EditDescription = i.Description; EditActive = i.IsActive;
             EditSalePrice = i.Id == 0 ? "" : i.SalePrice.Minor % 100 == 0 ? (i.SalePrice.Minor / 100).ToString() : (i.SalePrice.Minor / 100.0m).ToString();
             EditPurchasePrice = i.PurchasePrice.HasValue ? (i.PurchasePrice.Value.Minor / 100.0m).ToString() : "";
-            foreach (var p in new[] { "EditType", "EditCategory", "EditName", "EditSku", "EditBarcode", "EditDescription", "EditActive", "EditSalePrice", "EditPurchasePrice" }) Raise(p);
+            foreach (var p in new[] { "EditType", "EditCategory", "EditName", "EditSku", "EditBarcode", "EditDescription", "EditActive", "EditSalePrice", "EditPurchasePrice", "EditorTitle", "SaveText" }) Raise(p);
             Error = null;
+        }
+
+        private void StartNew()
+        {
+            Selected = null;
+            Load(new CatalogItem());
         }
 
         private void NewCategory()
@@ -111,11 +120,16 @@ namespace Notikikassa.Desktop.ViewModels
                     cost = c;
                 }
                 if (EditCategory == null) throw new ValidationException("Выберите категорию.");
-                _editing.Type = EditType; _editing.CategoryId = EditCategory.Id; _editing.Name = EditName; _editing.Description = EditDescription;
-                _editing.Sku = EditSku; _editing.Barcode = EditBarcode; _editing.SalePrice = sale; _editing.PurchasePrice = cost; _editing.IsActive = EditActive;
-                if (_pendingImage != null) _editing.ImagePath = _pendingImage;
-                _ctx.Catalog.Save(_user, _editing);
-                Load(new CatalogItem()); Reload();
+                var fields = new CatalogItem
+                {
+                    Type = EditType, CategoryId = EditCategory.Id, Name = EditName, Description = EditDescription,
+                    Sku = EditSku, Barcode = EditBarcode, SalePrice = sale, PurchasePrice = cost, IsActive = EditActive
+                };
+                _ctx.Catalog.Save(_user, _editor.Build(fields, _pendingImage));
+                // Сначала полный сброс формы в режим «новая позиция», и только потом обновление списка:
+                // сбой в Reload не должен оставить форму привязанной к только что сохранённой записи.
+                StartNew();
+                Reload();
             }
             catch (ValidationException ex) { Error = ex.Message; }
         }
