@@ -40,10 +40,12 @@
           <Button Content="Смена" Command="{Binding ShowShiftCommand}"/>
           <Button Content="Продажи" Command="{Binding ShowSalesCommand}"/>
           <Button Content="Аналитика" Command="{Binding ShowAnalyticsCommand}" Visibility="{Binding AnalyticsVisibility}"/>
+          <Button Content="Резервные копии" Command="{Binding ShowBackupCommand}" Visibility="{Binding BackupVisibility}"/>
           <Button Content="Каталог" Command="{Binding ShowCatalogCommand}"/>
           <Button Content="Сотрудники" Command="{Binding ShowUsersCommand}" Visibility="{Binding UsersVisibility}"/>
           <Button Content="Выйти" Command="{Binding LogoutCommand}"/>
         </StackPanel>
+        <TextBlock DockPanel.Dock="Top" Text="{Binding BackupWarning}" Visibility="{Binding BackupWarningVisibility}" Background="#FFF4CE" Padding="10" Margin="0,8,0,0" TextWrapping="Wrap"/>
         <ContentControl Content="{Binding Current}" Margin="0,12,0,0"/>
       </DockPanel>
     </DataTemplate>
@@ -131,6 +133,43 @@
           <ItemsControl ItemsSource="{Binding AllShifts}"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" FontSize="14" TextWrapping="Wrap" Margin="0,2"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
         </StackPanel>
       </StackPanel></ScrollViewer>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type vm:BackupViewModel}">
+      <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="900" HorizontalAlignment="Left">
+          <TextBlock Text="Резервные копии" FontSize="24" FontWeight="Bold" Margin="0,0,0,8"/>
+          <TextBlock Text="{Binding LastBackupText}" FontSize="16" Margin="0,0,0,4"/>
+          <TextBlock Text="{Binding WarningText}" Visibility="{Binding WarningVisibility}" Background="#FFF4CE" Padding="10" TextWrapping="Wrap" Margin="0,0,0,8"/>
+          <TextBlock Text="Автоматическая копия создаётся раз в сутки, пока программа открыта. Хранятся последние 30 дней и 8 недель." TextWrapping="Wrap" Foreground="Gray" FontSize="14"/>
+          <TextBlock Text="{Binding LocalFolderText}" TextWrapping="Wrap" Foreground="Gray" FontSize="14" Margin="0,0,0,12"/>
+
+          <TextBlock Text="Внешняя папка (флешка, внешний диск)" FontWeight="SemiBold"/>
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Content="Выбрать…" Command="{Binding PickFolderCommand}" Margin="8,4,0,12"/>
+            <TextBox Text="{Binding ExternalFolder, UpdateSourceTrigger=PropertyChanged}"/>
+          </DockPanel>
+          <TextBlock Text="Максимальный размер фото, МБ"/>
+          <TextBox Width="100" HorizontalAlignment="Left" Text="{Binding MaxImageMb, UpdateSourceTrigger=PropertyChanged}"/>
+          <Button Content="Сохранить настройки" Command="{Binding SaveSettingsCommand}" HorizontalAlignment="Left"/>
+
+          <TextBlock Style="{StaticResource Err}" Text="{Binding Error}" Margin="0,8,0,0"/>
+          <TextBlock Text="{Binding Message}" Foreground="#1B5E20" TextWrapping="Wrap" Margin="0,4,0,0"/>
+
+          <StackPanel Orientation="Horizontal" Margin="0,12,0,8">
+            <Button Content="Создать копию сейчас" Command="{Binding CreateCommand}"/>
+            <Button Content="Восстановить выбранную" Command="{Binding RestoreSelectedCommand}"/>
+            <Button Content="Восстановить из файла…" Command="{Binding RestoreFileCommand}"/>
+          </StackPanel>
+          <DataGrid ItemsSource="{Binding Backups}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column" MaxHeight="320" FontSize="14">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="Дата" Binding="{Binding Date}"/>
+              <DataGridTextColumn Header="Тип" Binding="{Binding Kind}"/>
+              <DataGridTextColumn Header="Размер" Binding="{Binding Size}"/>
+            </DataGrid.Columns>
+          </DataGrid>
+        </StackPanel>
+      </ScrollViewer>
     </DataTemplate>
 
     <DataTemplate DataType="{x:Type vm:AnalyticsViewModel}">

@@ -20,6 +20,15 @@ namespace Notikikassa.Data
             _migrations = migrations.OrderBy(m => m.Key).ToList();
         }
 
+        /// <summary>Максимальная версия схемы, известная этой сборке программы.</summary>
+        public int LatestVersion => _migrations.Count == 0 ? 0 : _migrations[_migrations.Count - 1].Key;
+
+        public int PendingCount()
+        {
+            var current = CurrentVersion();
+            return _migrations.Count(m => m.Key > current);
+        }
+
         public int CurrentVersion()
         {
             using (var c = _db.Open())

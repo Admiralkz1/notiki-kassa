@@ -9,6 +9,8 @@ namespace Notikikassa.Data
         public string DbFile => Path.Combine(Root, "Data", "notiki-kassa.db");
         public string ProductImages => Path.Combine(Root, "Images", "Products");
         public string Backups => Path.Combine(Root, "Backups");
+        public string SettingsFile => Path.Combine(Root, "settings.ini");
+        public string Temp => Path.Combine(Root, "Temp");
 
         public AppPaths(string root = null)
         {

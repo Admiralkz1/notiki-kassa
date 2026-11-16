@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Windows;
 using Notikikassa.Core.Domain;
 using Notikikassa.Core.Security;
@@ -67,6 +68,12 @@ namespace Notikikassa.Desktop.ViewModels
         public RelayCommand ShowShiftCommand { get; }
         public RelayCommand ShowSalesCommand { get; }
         public RelayCommand ShowAnalyticsCommand { get; }
+        public RelayCommand ShowBackupCommand { get; }
+        public Visibility BackupVisibility => Permissions.Has(User, Permission.ManageBackups) ? Visibility.Visible : Visibility.Collapsed;
+        /// <summary>Предупреждение о давних/неудачных копиях — только владельцу.</summary>
+        public string BackupWarning => !Permissions.Has(User, Permission.ManageBackups) ? null
+            : string.Join(" ", new[] { Notikikassa.Core.Backup.BackupStatus.Warning(_ctx.Settings.Load().LastBackupUtc, System.DateTime.UtcNow), _ctx.BackupState.LastError }.Where(x => !string.IsNullOrEmpty(x)));
+        public Visibility BackupWarningVisibility => string.IsNullOrEmpty(BackupWarning) ? Visibility.Collapsed : Visibility.Visible;
         public Visibility AnalyticsVisibility => Permissions.Has(User, Permission.ViewAnalytics) ? Visibility.Visible : Visibility.Collapsed;
         public RelayCommand ShowCatalogCommand { get; }
         public RelayCommand ShowUsersCommand { get; }
@@ -76,6 +83,8 @@ namespace Notikikassa.Desktop.ViewModels
         {
             _ctx = ctx; User = user;
             ShowSaleCommand = new RelayCommand(() => Current = new SaleViewModel(_ctx, User));
+            ShowBackupCommand = new RelayCommand(() => Current = new BackupViewModel(_ctx, User), () => Permissions.Has(User, Permission.ManageBackups));
+            _ctx.BackupState.Changed += () => { Raise("BackupWarning"); Raise("BackupWarningVisibility"); };
             ShowAnalyticsCommand = new RelayCommand(() => Current = new AnalyticsViewModel(_ctx, User), () => Permissions.Has(User, Permission.ViewAnalytics));
             ShowSalesCommand = new RelayCommand(() => Current = new SalesHistoryViewModel(_ctx, User));
             ShowShiftCommand = new RelayCommand(() => Current = new ShiftViewModel(_ctx, User));

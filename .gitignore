@@ -6,3 +6,4 @@ obj/
 *.db-wal
 *.db-shm
 packages/
+dist/

@@ -25,3 +25,15 @@ jobs:
         with:
           name: Notikikassa-portable
           path: Notikikassa-portable.zip
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+      - name: Build installer
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc "/DAppVersion=1.0.0" installer\Notikikassa.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed: $LASTEXITCODE" }
+          if (-not (Test-Path dist\Notikikassa-Setup.exe)) { throw "Notikikassa-Setup.exe not produced" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Notikikassa-Setup
+          path: dist/Notikikassa-Setup.exe

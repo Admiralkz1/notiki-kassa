@@ -1,8 +1,10 @@
 using System;
+using System.IO;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using Notikikassa.Core;
+using Notikikassa.Core.Backup;
 using Notikikassa.Core.Security;
 using Notikikassa.Core.Services;
 using Notikikassa.Data;
@@ -14,6 +16,7 @@ namespace Notikikassa.Desktop
     public partial class App : Application
     {
         private Mutex _mutex;
+        private BackupScheduler _scheduler;
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -37,11 +40,30 @@ namespace Notikikassa.Desktop
                 var paths = new AppPaths(); paths.EnsureCreated();
                 var db = new Db(paths.DbFile);
                 var migrations = new MigrationRunner(db);
+                var clock = new SystemClock();
+                var settingsStore = new SettingsStore(paths.SettingsFile);
+                var backup = new BackupService(paths, db, settingsStore, migrations, clock, typeof(App).Assembly.GetName().Version.ToString());
+
+                // 1. Обнаружение повреждения базы до любых изменений (ТЗ п.13).
+                if (File.Exists(paths.DbFile) && !DatabaseHealthy(migrations))
+                {
+                    if (OfferRestore(backup, paths)) { Shutdown(); return; }
+                    throw new InvalidOperationException("База данных повреждена. Восстановите её из резервной копии.");
+                }
+
+                // 2. Копия перед обновлением (п.14): если есть данные и ожидаются миграции — сначала копия; не получилась — не мигрируем.
+                if (File.Exists(paths.DbFile) && migrations.CurrentVersion() > 0 && migrations.PendingCount() > 0)
+                {
+                    try { backup.Create(BackupKind.PreUpdate); }
+                    catch (Exception ex)
+                    {
+                        throw new InvalidOperationException("Не удалось создать резервную копию перед обновлением базы, обновление остановлено. Данные не изменены. " + ex.Message);
+                    }
+                }
                 migrations.Migrate();
                 if (!migrations.IntegrityOk())
-                    throw new InvalidOperationException("База данных повреждена. Восстановите её из резервной копии.");
+                    throw new InvalidOperationException("После обновления проверка целостности базы не пройдена. Восстановите данные из резервной копии «Перед обновлением».");
 
-                var clock = new SystemClock();
                 var users = new UserRepository(db);
                 var audit = new AuditLogRepository(db, clock);
                 var catalogRepo = new CatalogRepository(db);
@@ -57,11 +79,14 @@ namespace Notikikassa.Desktop
                     Auth = new AuthService(users, audit, clock, new LoginThrottle(clock)),
                     Users = new UserService(users, audit, clock),
                     Catalog = new CatalogService(new CategoryRepository(db), catalogRepo, audit, clock),
-                    Images = new ImageStore(paths.ProductImages)
+                    Images = new ImageStore(paths.ProductImages) { MaxBytes = settingsStore.Load().MaxImageBytes },
+                    Backup = backup, Settings = settingsStore, BackupState = new BackupState(), Paths = paths
                 };
+                _scheduler = new BackupScheduler(ctx, clock);
                 var shell = new ShellViewModel(ctx);
                 MainWindow = new MainWindow { DataContext = shell };
                 MainWindow.Show();
+                _scheduler.Start(); // автоматическая копия раз в сутки: сразу при запуске и далее каждый час проверяем, не пора ли
             }
             catch (Exception ex)
             {
@@ -76,6 +101,27 @@ namespace Notikikassa.Desktop
             base.OnExit(e);
         }
 
+        private static bool DatabaseHealthy(MigrationRunner migrations)
+        {
+            try { return migrations.IntegrityOk(); } catch (Exception) { return false; }
+        }
+
+        /// <summary>База повреждена: предлагаем выбрать копию. True — данные восстановлены, программу надо перезапустить.</summary>
+        private static bool OfferRestore(BackupService backup, AppPaths paths)
+        {
+            if (MessageBox.Show("База данных повреждена.\n\nВосстановить её из резервной копии? (Повреждённый файл будет сохранён отдельно, ничего не удаляется.)",
+                    "Notiki kassa", MessageBoxButton.YesNo, MessageBoxImage.Error) != MessageBoxResult.Yes) return false;
+            var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Выберите резервную копию", Filter = "Резервные копии (*.zip)|*.zip", InitialDirectory = paths.Backups };
+            if (dlg.ShowDialog() != true) return false;
+            try
+            {
+                backup.Restore(dlg.FileName);
+                MessageBox.Show("Данные восстановлены. Запустите программу снова.", "Notiki kassa", MessageBoxButton.OK, MessageBoxImage.Information);
+                return true;
+            }
+            catch (ValidationException ex) { MessageBox.Show(ex.Message, "Notiki kassa", MessageBoxButton.OK, MessageBoxImage.Warning); return false; }
+        }
+
         // Пароль нельзя привязывать через Binding: передаём его в ViewModel вручную.
         private void OnPasswordChanged(object sender, RoutedEventArgs e)
         {
@@ -88,5 +134,6 @@ namespace Notikikassa.Desktop
     {
         public AuthService Auth; public UserService Users; public CatalogService Catalog; public ImageStore Images;
         public SaleService Sales; public ShiftService Shifts; public SaleQueryService SaleQuery; public RefundService Refunds; public AnalyticsService Analytics;
+        public BackupService Backup; public SettingsStore Settings; public BackupState BackupState; public AppPaths Paths;
     }
 }
