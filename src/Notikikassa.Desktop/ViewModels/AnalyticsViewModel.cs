@@ -214,23 +214,53 @@ namespace Notikikassa.Desktop.ViewModels
         // ---------- графики ----------
         private static double Scale(long value, Metric m) => m == Metric.Revenue ? value / 100.0 : value;
 
+        /// <summary>
+        /// Один ряд — вертикальные столбцы; несколько рядов — линии с маркерами (так удобнее сравнивать динамику).
+        /// В OxyPlot 2.1 нет вертикального ColumnSeries, поэтому ось X числовая, а подписи берутся из списка.
+        /// </summary>
         private static PlotModel ColumnPlot(string title, IList<Tuple<string, IList<SeriesPoint>>> all, Metric metric)
         {
             var model = new PlotModel { Title = title, TitleFontSize = 14 };
             var labels = all.Count > 0 ? all[0].Item2.Select(p => p.Label).ToList() : new List<string>();
-            model.Axes.Add(new CategoryAxis { Position = AxisPosition.Bottom, ItemsSource = labels, Angle = labels.Count > 14 ? 60 : 0 });
+            var n = Math.Max(labels.Count, 1);
             model.Axes.Add(new LinearAxis
             {
-                Position = AxisPosition.Left, Minimum = 0, MinimumPadding = 0, MaximumPadding = 0.1,
+                Position = AxisPosition.Bottom, Minimum = -0.5, Maximum = n - 0.5,
+                MajorStep = Math.Max(1, Math.Ceiling(n / 12.0)), IsZoomEnabled = false, IsPanEnabled = false,
+                Angle = n > 14 ? 60 : 0,
+                LabelFormatter = v =>
+                {
+                    var idx = (int)Math.Round(v);
+                    return Math.Abs(v - idx) < 1e-6 && idx >= 0 && idx < labels.Count ? labels[idx] : "";
+                }
+            });
+            model.Axes.Add(new LinearAxis
+            {
+                Position = AxisPosition.Left, Minimum = 0, MinimumPadding = 0, MaximumPadding = 0.1, IsZoomEnabled = false, IsPanEnabled = false,
                 Title = metric == Metric.Revenue ? "₸" : metric == Metric.Units ? "шт." : "продаж",
                 MajorGridlineStyle = LineStyle.Solid, MajorGridlineColor = OxyColor.FromRgb(0xE3, 0xE3, 0xE3)
             });
-            var i = 0;
+
+            var k = 0;
             foreach (var s in all)
             {
-                var col = new BarSeries { Title = s.Item1, FillColor = Palette[i % Palette.Length], StrokeThickness = 0 };
-                foreach (var p in s.Item2) col.Items.Add(new BarItem(Scale(p.Value, metric)));
-                model.Series.Add(col); i++;
+                var color = Palette[k % Palette.Length]; k++;
+                if (all.Count == 1)
+                {
+                    var bars = new LinearBarSeries
+                    {
+                        Title = s.Item1, FillColor = color, StrokeColor = OxyColors.White, StrokeThickness = 1,
+                        BarWidth = Math.Min(150, 600.0 / n) // ширина ограничена расстоянием между соседними столбцами
+                    };
+                    for (var i = 0; i < s.Item2.Count; i++) bars.Points.Add(new DataPoint(i, Scale(s.Item2[i].Value, metric)));
+                    model.Series.Add(bars);
+                }
+                else
+                {
+                    var line = new LineSeries { Title = s.Item1, Color = color, StrokeThickness = 2, MarkerType = MarkerType.Circle, MarkerSize = 3, MarkerFill = color };
+                    for (var i = 0; i < s.Item2.Count; i++) line.Points.Add(new DataPoint(i, Scale(s.Item2[i].Value, metric)));
+                    model.Series.Add(line);
+                }
             }
             if (all.Count > 1) model.Legends.Add(new Legend { LegendPosition = LegendPosition.TopRight });
             return model;
