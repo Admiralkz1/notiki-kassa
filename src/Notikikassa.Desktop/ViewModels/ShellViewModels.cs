@@ -1,0 +1,79 @@
+using System;
+using System.Windows;
+using Notikikassa.Core.Domain;
+using Notikikassa.Core.Security;
+using Notikikassa.Core.Services;
+
+namespace Notikikassa.Desktop.ViewModels
+{
+    public class ShellViewModel : ViewModelBase
+    {
+        private readonly AppServices _ctx;
+        private ViewModelBase _current;
+        public ViewModelBase Current { get => _current; private set => Set(ref _current, value); }
+
+        public ShellViewModel(AppServices ctx) { _ctx = ctx; ShowEntry(); }
+
+        public void ShowEntry()
+        {
+            if (_ctx.Auth.NeedsFirstRun()) Current = new FirstRunViewModel(_ctx, ShowEntry);
+            else Current = new LoginViewModel(_ctx, user => Current = new HomeViewModel(_ctx, user, ShowEntry));
+        }
+    }
+
+    public class FirstRunViewModel : ViewModelBase, IPasswordReceiver
+    {
+        private readonly AppServices _ctx; private readonly Action _done;
+        private string _error;
+        public string Name { get; set; } public string Login { get; set; } public string Password { get; set; }
+        public string Error { get => _error; set => Set(ref _error, value); }
+        public RelayCommand SubmitCommand { get; }
+        public FirstRunViewModel(AppServices ctx, Action done)
+        {
+            _ctx = ctx; _done = done;
+            SubmitCommand = new RelayCommand(() =>
+            {
+                try { _ctx.Auth.CreateOwner(Name, Login, Password); _done(); }
+                catch (ValidationException ex) { Error = ex.Message; }
+            });
+        }
+    }
+
+    public class LoginViewModel : ViewModelBase, IPasswordReceiver
+    {
+        private readonly AppServices _ctx; private string _error;
+        public string Login { get; set; } public string Password { get; set; }
+        public string Error { get => _error; set => Set(ref _error, value); }
+        public RelayCommand SubmitCommand { get; }
+        public LoginViewModel(AppServices ctx, Action<User> onLogin)
+        {
+            _ctx = ctx;
+            SubmitCommand = new RelayCommand(() =>
+            {
+                try { onLogin(_ctx.Auth.Login(Login, Password)); }
+                catch (ValidationException ex) { Error = ex.Message; }
+            });
+        }
+    }
+
+    public class HomeViewModel : ViewModelBase
+    {
+        private readonly AppServices _ctx; private ViewModelBase _current;
+        public User User { get; }
+        public string Greeting => $"{User.Name} ({(User.Role == Role.Owner ? "владелец" : "кассир")})";
+        public Visibility UsersVisibility => Permissions.Has(User, Permission.ManageUsers) ? Visibility.Visible : Visibility.Collapsed;
+        public ViewModelBase Current { get => _current; private set => Set(ref _current, value); }
+        public RelayCommand ShowCatalogCommand { get; }
+        public RelayCommand ShowUsersCommand { get; }
+        public RelayCommand LogoutCommand { get; }
+
+        public HomeViewModel(AppServices ctx, User user, Action logout)
+        {
+            _ctx = ctx; User = user;
+            ShowCatalogCommand = new RelayCommand(() => Current = new CatalogViewModel(_ctx, User));
+            ShowUsersCommand = new RelayCommand(() => Current = new UsersViewModel(_ctx, User), () => Permissions.Has(User, Permission.ManageUsers));
+            LogoutCommand = new RelayCommand(logout);
+            Current = new CatalogViewModel(_ctx, User);
+        }
+    }
+}

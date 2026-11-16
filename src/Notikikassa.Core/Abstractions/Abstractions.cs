@@ -1,0 +1,48 @@
+using System;
+using System.Collections.Generic;
+using Notikikassa.Core.Domain;
+
+namespace Notikikassa.Core
+{
+    public interface IClock { DateTime UtcNow { get; } }
+    public class SystemClock : IClock { public DateTime UtcNow => DateTime.UtcNow; }
+}
+
+namespace Notikikassa.Core.Abstractions
+{
+    using Notikikassa.Core.Domain;
+
+    public interface IUserRepository
+    {
+        int CountUsers();
+        bool OwnerExists();
+        User GetById(long id);
+        User GetByLogin(string login);
+        IList<User> List();
+        long Insert(User user);
+        void Update(User user);
+    }
+
+    public interface IAuditLog
+    {
+        void Write(long? userId, string action, string entityType, long? entityId);
+    }
+
+    public interface ICategoryRepository
+    {
+        IList<Category> List(bool includeInactive);
+        Category GetById(long id);
+        bool NameExists(string name, long? exceptId);
+        long Insert(Category c);
+        void Update(Category c);
+    }
+
+    public interface ICatalogRepository
+    {
+        /// <summary>Поиск по названию/артикулу/штрихкоду; активные первыми.</summary>
+        IList<CatalogItem> Search(string text, long? categoryId, bool includeInactive);
+        CatalogItem GetById(long id);
+        long Insert(CatalogItem item);
+        void Update(CatalogItem item);
+    }
+}
