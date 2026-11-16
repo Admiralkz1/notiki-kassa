@@ -78,6 +78,8 @@ namespace Notikikassa.Core.Domain
         public long CashierId { get; set; }
         public string CashierName { get; set; }
         public int ItemCount { get; set; }
+        /// <summary>Сколько единиц продано (сумма количеств по строкам).</summary>
+        public int UnitCount { get; set; }
         public Money Total { get; set; }
         public Money RefundedTotal { get; set; }
         public PaymentMethod PaymentMethod { get; set; }

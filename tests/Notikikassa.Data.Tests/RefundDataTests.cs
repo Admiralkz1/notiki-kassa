@@ -134,6 +134,9 @@ namespace Notikikassa.Data.Tests
                 Assert.Single(e.Query.Search(e.Owner, new SaleFilter { CatalogItemId = e.CableId }));
                 Assert.Single(e.Query.Search(e.Owner, new SaleFilter { CategoryId = e.CategoryId }));
                 Assert.Equal(2, e.Query.Search(e.Owner, new SaleFilter()).Count);
+                var cable = e.Query.Search(e.Owner, new SaleFilter { CatalogItemId = e.CableId })[0];
+                Assert.Equal(1, cable.ItemCount);
+                Assert.Equal(2, cable.UnitCount); // 2 шт. в одной строке
 
                 // Кассир не может запросить чужие продажи, даже подставив чужой id.
                 var mine = e.Query.Search(e.Cashier, new SaleFilter { CashierId = e.Owner.Id });

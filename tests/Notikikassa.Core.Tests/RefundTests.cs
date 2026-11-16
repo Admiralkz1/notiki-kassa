@@ -230,6 +230,16 @@ namespace Notikikassa.Core.Tests
         }
 
         [Fact]
+        public void Summary_counts_sold_units_not_just_lines()
+        {
+            Shifts().Open(_cashier, Money.Zero);
+            Sell(_cashier, 3, PaymentMethod.Cash);
+            var s = Query().Search(_owner, new SaleFilter())[0];
+            Assert.Equal(1, s.ItemCount);
+            Assert.Equal(3, s.UnitCount);
+        }
+
+        [Fact]
         public void Summary_status_is_derived_from_refunds()
         {
             Shifts().Open(_cashier, Money.Zero);

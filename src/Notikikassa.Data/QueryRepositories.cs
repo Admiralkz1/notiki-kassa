@@ -17,6 +17,7 @@ namespace Notikikassa.Data
         {
             var sql = @"SELECT s.id, s.sale_number, s.created_at, s.cashier_id, u.name,
                                (SELECT COUNT(*) FROM sale_items si WHERE si.sale_id = s.id),
+                               (SELECT COALESCE(SUM(si.quantity),0) FROM sale_items si WHERE si.sale_id = s.id),
                                s.total_minor,
                                COALESCE((SELECT SUM(r.amount_minor) FROM refunds r WHERE r.original_sale_id = s.id), 0),
                                s.payment_method
@@ -48,8 +49,8 @@ namespace Notikikassa.Data
                     list.Add(new SaleSummary
                     {
                         Id = r.GetInt64(0), SaleNumber = r.GetString(1), CreatedAt = Db.ParseIso(r.GetValue(2)), CashierId = r.GetInt64(3),
-                        CashierName = r.GetString(4), ItemCount = r.GetInt32(5), Total = new Money(r.GetInt64(6)),
-                        RefundedTotal = new Money(r.GetInt64(7)), PaymentMethod = SaleRepository.ParseMethod(r.GetString(8))
+                        CashierName = r.GetString(4), ItemCount = r.GetInt32(5), UnitCount = r.GetInt32(6), Total = new Money(r.GetInt64(7)),
+                        RefundedTotal = new Money(r.GetInt64(8)), PaymentMethod = SaleRepository.ParseMethod(r.GetString(9))
                     });
             return list;
         }

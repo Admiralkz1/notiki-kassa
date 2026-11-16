@@ -156,6 +156,7 @@
               <DataGridTextColumn Header="Время" Binding="{Binding Time}"/>
               <DataGridTextColumn Header="Кассир" Binding="{Binding Cashier}"/>
               <DataGridTextColumn Header="Поз." Binding="{Binding Items}"/>
+              <DataGridTextColumn Header="шт." Binding="{Binding Units}"/>
               <DataGridTextColumn Header="Сумма" Binding="{Binding Total}"/>
               <DataGridTextColumn Header="Оплата" Binding="{Binding Payment}"/>
               <DataGridTextColumn Header="Статус" Binding="{Binding Status}"/>

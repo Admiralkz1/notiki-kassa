@@ -39,6 +39,7 @@ namespace Notikikassa.Desktop.ViewModels
         public string Time => S.CreatedAt.ToLocalTime().ToString("HH:mm");
         public string Cashier => S.CashierName;
         public int Items => S.ItemCount;
+        public int Units => S.UnitCount;
         public string Total => S.Total.ToString();
         public string Payment => PaymentText.Of(S.PaymentMethod);
         public string Status => RefundStatusRules.Title(S.Status);
