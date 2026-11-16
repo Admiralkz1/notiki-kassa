@@ -63,6 +63,8 @@ namespace Notikikassa.Desktop.ViewModels
         public string Greeting => $"{User.Name} ({(User.Role == Role.Owner ? "владелец" : "кассир")})";
         public Visibility UsersVisibility => Permissions.Has(User, Permission.ManageUsers) ? Visibility.Visible : Visibility.Collapsed;
         public ViewModelBase Current { get => _current; private set => Set(ref _current, value); }
+        public RelayCommand ShowSaleCommand { get; }
+        public RelayCommand ShowShiftCommand { get; }
         public RelayCommand ShowCatalogCommand { get; }
         public RelayCommand ShowUsersCommand { get; }
         public RelayCommand LogoutCommand { get; }
@@ -70,10 +72,12 @@ namespace Notikikassa.Desktop.ViewModels
         public HomeViewModel(AppServices ctx, User user, Action logout)
         {
             _ctx = ctx; User = user;
+            ShowSaleCommand = new RelayCommand(() => Current = new SaleViewModel(_ctx, User));
+            ShowShiftCommand = new RelayCommand(() => Current = new ShiftViewModel(_ctx, User));
             ShowCatalogCommand = new RelayCommand(() => Current = new CatalogViewModel(_ctx, User));
             ShowUsersCommand = new RelayCommand(() => Current = new UsersViewModel(_ctx, User), () => Permissions.Has(User, Permission.ManageUsers));
             LogoutCommand = new RelayCommand(logout);
-            Current = new CatalogViewModel(_ctx, User);
+            Current = new SaleViewModel(_ctx, User); // после входа открывается касса (п.12 ТЗ)
         }
     }
 }

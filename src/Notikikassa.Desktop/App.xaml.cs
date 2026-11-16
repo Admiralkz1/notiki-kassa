@@ -44,11 +44,15 @@ namespace Notikikassa.Desktop
                 var clock = new SystemClock();
                 var users = new UserRepository(db);
                 var audit = new AuditLogRepository(db, clock);
+                var catalogRepo = new CatalogRepository(db);
+                var shiftRepo = new ShiftRepository(db);
                 var ctx = new AppServices
                 {
+                    Sales = new SaleService(catalogRepo, new SaleRepository(db), shiftRepo, audit, clock),
+                    Shifts = new ShiftService(shiftRepo, audit, clock),
                     Auth = new AuthService(users, audit, clock, new LoginThrottle(clock)),
                     Users = new UserService(users, audit, clock),
-                    Catalog = new CatalogService(new CategoryRepository(db), new CatalogRepository(db), audit, clock),
+                    Catalog = new CatalogService(new CategoryRepository(db), catalogRepo, audit, clock),
                     Images = new ImageStore(paths.ProductImages)
                 };
                 var shell = new ShellViewModel(ctx);
@@ -79,5 +83,6 @@ namespace Notikikassa.Desktop
     public class AppServices
     {
         public AuthService Auth; public UserService Users; public CatalogService Catalog; public ImageStore Images;
+        public SaleService Sales; public ShiftService Shifts;
     }
 }

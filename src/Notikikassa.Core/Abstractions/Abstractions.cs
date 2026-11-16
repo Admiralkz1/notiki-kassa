@@ -46,3 +46,23 @@ namespace Notikikassa.Core.Abstractions
         void Update(CatalogItem item);
     }
 }
+
+namespace Notikikassa.Core.Abstractions
+{
+    using Notikikassa.Core.Domain;
+
+    public interface ISaleRepository
+    {
+        /// <summary>Атомарно: присваивает номер, сохраняет продажу и строки. При ошибке ничего не остаётся.</summary>
+        void CreateCompleted(Sale sale);
+    }
+
+    public interface IShiftRepository
+    {
+        Shift GetOpenForUser(long userId);
+        long Insert(Shift shift);
+        void Close(Shift shift);
+        /// <summary>Сумма наличных продаж смены.</summary>
+        Money CashSalesTotal(long shiftId);
+    }
+}

@@ -52,3 +52,28 @@ namespace Notikikassa.Core.Tests
         public void Update(CatalogItem i) { }
     }
 }
+
+namespace Notikikassa.Core.Tests
+{
+    public class FakeShifts : IShiftRepository
+    {
+        public List<Shift> Items = new List<Shift>();
+        public FakeSales Sales;
+        public Shift GetOpenForUser(long userId) => Items.FirstOrDefault(s => s.CashierId == userId && s.Status == ShiftStatus.Open);
+        public long Insert(Shift s) { s.Id = Items.Count + 1; Items.Add(s); return s.Id; }
+        public void Close(Shift s) { }
+        public Money CashSalesTotal(long shiftId) =>
+            Sales == null ? Money.Zero : new Money(Sales.Items.Where(x => x.ShiftId == shiftId && x.PaymentMethod == PaymentMethod.Cash).Sum(x => x.Total.Minor));
+    }
+
+    public class FakeSales : ISaleRepository
+    {
+        public List<Sale> Items = new List<Sale>();
+        public void CreateCompleted(Sale s)
+        {
+            s.Id = Items.Count + 1;
+            s.SaleNumber = SaleNumber.Format(s.CreatedAt, Items.Count + 1);
+            Items.Add(s);
+        }
+    }
+}

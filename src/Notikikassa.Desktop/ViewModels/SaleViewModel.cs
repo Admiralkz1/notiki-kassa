@@ -1,0 +1,146 @@
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Windows;
+using Notikikassa.Core;
+using Notikikassa.Core.Domain;
+using Notikikassa.Core.Services;
+
+namespace Notikikassa.Desktop.ViewModels
+{
+    public class PaymentOption
+    {
+        public PaymentMethod Method { get; set; }
+        public string Title { get; set; }
+    }
+
+    public class ItemCardViewModel
+    {
+        public CatalogItem Item { get; set; }
+        public System.Windows.Media.ImageSource Thumb { get; set; }
+        public string Name => Item.Name;
+        public string PriceText => Item.SalePrice.ToString();
+        public RelayCommand AddCommand { get; set; }
+    }
+
+    public class CartLineViewModel : ViewModelBase
+    {
+        private readonly CartLine _line; private readonly SaleViewModel _owner;
+        public CartLineViewModel(CartLine line, SaleViewModel owner)
+        {
+            _line = line; _owner = owner;
+            PlusCommand = new RelayCommand(() => _owner.ChangeQuantity(_line.CatalogItemId, _line.Quantity + 1));
+            MinusCommand = new RelayCommand(() => _owner.ChangeQuantity(_line.CatalogItemId, _line.Quantity - 1), () => _line.Quantity > 1);
+            RemoveCommand = new RelayCommand(() => _owner.RemoveLine(_line.CatalogItemId));
+        }
+        public string Name => _line.Name;
+        public string UnitText => _line.UnitPrice.ToString();
+        public string TotalText => _line.LineTotal.ToString();
+        public string Quantity
+        {
+            get => _line.Quantity.ToString();
+            set { if (int.TryParse(value, out var q)) _owner.ChangeQuantity(_line.CatalogItemId, q); else _owner.Refresh(); }
+        }
+        public RelayCommand PlusCommand { get; }
+        public RelayCommand MinusCommand { get; }
+        public RelayCommand RemoveCommand { get; }
+    }
+
+    public class SaleViewModel : ViewModelBase
+    {
+        private readonly AppServices _ctx; private readonly User _user;
+        private readonly Cart _cart = new Cart();
+        private string _search = ""; private Category _filter; private string _error; private bool _busy; private bool _hasShift;
+        private PaymentOption _payment; private string _lastSale;
+
+        public ObservableCollection<ItemCardViewModel> Cards { get; } = new ObservableCollection<ItemCardViewModel>();
+        public ObservableCollection<Category> Categories { get; } = new ObservableCollection<Category>();
+        public ObservableCollection<CartLineViewModel> Lines { get; } = new ObservableCollection<CartLineViewModel>();
+        public PaymentOption[] Payments { get; } =
+        {
+            new PaymentOption { Method = PaymentMethod.Cash, Title = "Наличные" },
+            new PaymentOption { Method = PaymentMethod.Card, Title = "Банковская карта / терминал" },
+            new PaymentOption { Method = PaymentMethod.Transfer, Title = "Банковский перевод" },
+            new PaymentOption { Method = PaymentMethod.Other, Title = "Другое" }
+        };
+
+        public string SearchText { get => _search; set { if (Set(ref _search, value)) ReloadCards(); } }
+        public Category FilterCategory { get => _filter; set { if (Set(ref _filter, value)) ReloadCards(); } }
+        public PaymentOption Payment { get => _payment; set => Set(ref _payment, value); }
+        public string Error { get => _error; set => Set(ref _error, value); }
+        public string LastSale { get => _lastSale; set => Set(ref _lastSale, value); }
+        public bool HasShift { get => _hasShift; private set { if (Set(ref _hasShift, value)) { Raise("NoShiftVisibility"); } } }
+        public Visibility NoShiftVisibility => HasShift ? Visibility.Collapsed : Visibility.Visible;
+        public string TotalText => _cart.Total.ToString();
+        public string SummaryText => $"Позиций: {_cart.LineCount}, единиц: {_cart.UnitCount}";
+
+        public RelayCommand CompleteCommand { get; }
+        public RelayCommand ClearFilterCommand { get; }
+
+        public SaleViewModel(AppServices ctx, User user)
+        {
+            _ctx = ctx; _user = user; _payment = Payments[0];
+            // Кнопка недоступна при пустой корзине, без смены и пока идёт сохранение — защита от двойного оформления.
+            CompleteCommand = new RelayCommand(Complete, () => !_busy && HasShift && !_cart.IsEmpty);
+            ClearFilterCommand = new RelayCommand(() => { FilterCategory = null; SearchText = ""; });
+            foreach (var c in _ctx.Catalog.ListCategories(_user)) Categories.Add(c);
+            HasShift = _ctx.Shifts.GetOpen(_user) != null;
+            ReloadCards();
+        }
+
+        private void ReloadCards()
+        {
+            Cards.Clear();
+            foreach (var i in _ctx.Catalog.Search(_user, _search, _filter?.Id, includeInactive: false))
+            {
+                var item = i;
+                Cards.Add(new ItemCardViewModel { Item = item, Thumb = _ctx.Images.LoadThumb(item.ImagePath), AddCommand = new RelayCommand(() => Add(item)) });
+            }
+        }
+
+        private void Add(CatalogItem item)
+        {
+            try { _cart.Add(item); Error = null; } catch (ValidationException ex) { Error = ex.Message; }
+            Refresh();
+        }
+
+        public void ChangeQuantity(long id, int qty)
+        {
+            try { _cart.SetQuantity(id, qty); Error = null; } catch (ValidationException ex) { Error = ex.Message; }
+            Refresh();
+        }
+
+        public void RemoveLine(long id) { _cart.Remove(id); Refresh(); }
+
+        public void Refresh()
+        {
+            Lines.Clear();
+            foreach (var l in _cart.Lines) Lines.Add(new CartLineViewModel(l, this));
+            Raise("TotalText"); Raise("SummaryText");
+        }
+
+        private void Complete()
+        {
+            if (_busy) return;
+            var confirm = MessageBox.Show(
+                $"{SummaryText}\nИтого: {_cart.Total}\nОплата: {Payment.Title}\n\nЗавершить продажу?",
+                "Подтверждение продажи", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (confirm != MessageBoxResult.Yes) return;
+
+            _busy = true;
+            try
+            {
+                var sale = _ctx.Sales.Complete(_user, _cart, Payment.Method);
+                // Корзина очищается только после успешного сохранения.
+                _cart.Clear(); Refresh();
+                LastSale = $"Продажа {sale.SaleNumber} на {sale.Total} оформлена.";
+                Error = null;
+            }
+            catch (ValidationException ex)
+            {
+                Error = ex.Message;
+                HasShift = _ctx.Shifts.GetOpen(_user) != null;
+            }
+            finally { _busy = false; }
+        }
+    }
+}

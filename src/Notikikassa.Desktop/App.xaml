@@ -35,12 +35,83 @@
       <DockPanel Margin="16">
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal">
           <TextBlock Text="{Binding Greeting}" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,24,0"/>
+          <Button Content="Касса" Command="{Binding ShowSaleCommand}"/>
+          <Button Content="Смена" Command="{Binding ShowShiftCommand}"/>
           <Button Content="Каталог" Command="{Binding ShowCatalogCommand}"/>
           <Button Content="Сотрудники" Command="{Binding ShowUsersCommand}" Visibility="{Binding UsersVisibility}"/>
           <Button Content="Выйти" Command="{Binding LogoutCommand}"/>
         </StackPanel>
         <ContentControl Content="{Binding Current}" Margin="0,12,0,0"/>
       </DockPanel>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type vm:SaleViewModel}">
+      <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="400"/></Grid.ColumnDefinitions>
+        <DockPanel Grid.Column="0" Margin="0,0,16,0">
+          <TextBlock DockPanel.Dock="Top" Visibility="{Binding NoShiftVisibility}" Background="#FFF4CE" Padding="10" Margin="0,0,0,8" TextWrapping="Wrap"
+                     Text="Смена не открыта. Откройте смену в разделе «Смена», чтобы оформлять продажи."/>
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal">
+            <TextBox Width="280" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Название, артикул или штрихкод"/>
+            <ComboBox Width="200" Margin="8,4,0,12" FontSize="16" ItemsSource="{Binding Categories}" DisplayMemberPath="Name" SelectedItem="{Binding FilterCategory}"/>
+            <Button Content="Сбросить" Command="{Binding ClearFilterCommand}" Margin="8,4,0,12"/>
+          </StackPanel>
+          <ListBox ItemsSource="{Binding Cards}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" BorderThickness="0">
+            <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
+            <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="Focusable" Value="False"/></Style></ListBox.ItemContainerStyle>
+            <ListBox.ItemTemplate><DataTemplate>
+              <Border BorderBrush="#DDD" BorderThickness="1" CornerRadius="4" Width="170" Margin="4" Padding="8">
+                <StackPanel>
+                  <Image Source="{Binding Thumb}" Height="90" Stretch="Uniform"/>
+                  <TextBlock Text="{Binding Name}" TextWrapping="Wrap" Height="44" Margin="0,6,0,0"/>
+                  <TextBlock Text="{Binding PriceText}" FontWeight="Bold"/>
+                  <Button Content="Добавить" Command="{Binding AddCommand}" Margin="0,6,0,0"/>
+                </StackPanel>
+              </Border>
+            </DataTemplate></ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+        <DockPanel Grid.Column="1" Background="#F7F7F7">
+          <StackPanel DockPanel.Dock="Bottom" Margin="12">
+            <TextBlock Text="{Binding SummaryText}" Foreground="Gray"/>
+            <TextBlock Text="{Binding TotalText}" FontSize="34" FontWeight="Bold" Foreground="#1B5E20" Margin="0,4,0,8"/>
+            <ComboBox ItemsSource="{Binding Payments}" DisplayMemberPath="Title" SelectedItem="{Binding Payment}" FontSize="16" Margin="0,0,0,8"/>
+            <TextBlock Style="{StaticResource Err}" Text="{Binding Error}"/>
+            <TextBlock Text="{Binding LastSale}" Foreground="#1B5E20" TextWrapping="Wrap"/>
+            <Button Content="Завершить продажу" Command="{Binding CompleteCommand}" FontSize="20" Padding="16,14"/>
+          </StackPanel>
+          <TextBlock DockPanel.Dock="Top" Text="Текущая продажа" FontWeight="Bold" Margin="12,12,12,4"/>
+          <ListBox ItemsSource="{Binding Lines}" HorizontalContentAlignment="Stretch" BorderThickness="0" Background="Transparent">
+            <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="Focusable" Value="False"/></Style></ListBox.ItemContainerStyle>
+            <ListBox.ItemTemplate><DataTemplate>
+              <StackPanel Margin="4,6">
+                <TextBlock Text="{Binding Name}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Content="✕" Command="{Binding RemoveCommand}" Padding="10,4" Margin="4,0,0,0"/>
+                  <TextBlock DockPanel.Dock="Right" Text="{Binding TotalText}" FontWeight="Bold" VerticalAlignment="Center" Margin="8,0"/>
+                  <Button Content="−" Command="{Binding MinusCommand}" Padding="12,4" Margin="0,0,4,0"/>
+                  <TextBox Width="56" Text="{Binding Quantity, UpdateSourceTrigger=LostFocus}" TextAlignment="Center" Margin="0" VerticalAlignment="Center"/>
+                  <Button Content="+" Command="{Binding PlusCommand}" Padding="12,4" Margin="4,0,0,0"/>
+                  <TextBlock Text="{Binding UnitText}" Foreground="Gray" VerticalAlignment="Center" Margin="8,0"/>
+                </DockPanel>
+              </StackPanel>
+            </DataTemplate></ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </Grid>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type vm:ShiftViewModel}">
+      <StackPanel Width="460" HorizontalAlignment="Left">
+        <TextBlock Text="Смена" FontSize="24" FontWeight="Bold" Margin="0,0,0,8"/>
+        <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Margin="0,0,0,16"/>
+        <TextBlock Text="{Binding AmountLabel}"/>
+        <TextBox Text="{Binding Amount, UpdateSourceTrigger=PropertyChanged}"/>
+        <TextBlock Style="{StaticResource Err}" Text="{Binding Error}"/>
+        <TextBlock Text="{Binding Result}" TextWrapping="Wrap" Margin="0,4,0,8"/>
+        <Button Content="Открыть смену" Command="{Binding OpenCommand}" Visibility="{Binding OpenVisibility}"/>
+        <Button Content="Закрыть смену" Command="{Binding CloseCommand}" Visibility="{Binding CloseVisibility}"/>
+      </StackPanel>
     </DataTemplate>
 
     <DataTemplate DataType="{x:Type vm:CatalogViewModel}">
