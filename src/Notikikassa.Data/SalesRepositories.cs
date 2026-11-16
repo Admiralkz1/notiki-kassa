@@ -27,8 +27,9 @@ namespace Notikikassa.Data
                         "@from", prefix.Length + 1, "@p", prefix + "%");
                     sale.SaleNumber = SaleNumber.Format(localDate, (int)last + 1);
 
-                    using (var cmd = Sql.Cmd(c, "INSERT INTO sales(sale_number,cashier_id,shift_id,subtotal_minor,total_minor,payment_method,status,created_at,completed_at) VALUES(@n,@u,@sh,@st,@t,@pm,'completed',@c,@cc)",
+                    using (var cmd = Sql.Cmd(c, "INSERT INTO sales(sale_number,cashier_id,shift_id,subtotal_minor,total_minor,payment_method,status,created_at,completed_at,discount_percent_bp,discount_minor) VALUES(@n,@u,@sh,@st,@t,@pm,'completed',@c,@cc,@dbp,@dm)",
                         "@n", sale.SaleNumber, "@u", sale.CashierId, "@sh", sale.ShiftId, "@st", sale.Subtotal.Minor, "@t", sale.Total.Minor,
+                        "@dbp", sale.DiscountBasisPoints, "@dm", sale.Discount.Minor,
                         "@pm", Method(sale.PaymentMethod), "@c", Db.Iso(sale.CreatedAt), "@cc", Db.Iso(sale.CompletedAt)))
                         cmd.ExecuteNonQuery();
                     sale.Id = Sql.LastId(c);

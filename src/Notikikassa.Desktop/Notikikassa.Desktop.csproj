@@ -6,7 +6,11 @@
     <UseWPF>true</UseWPF>
     <RootNamespace>Notikikassa.Desktop</RootNamespace>
     <AssemblyName>Notikikassa</AssemblyName>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets\favicon-32.png" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <PackageReference Include="OxyPlot.Wpf" Version="2.1.2" />

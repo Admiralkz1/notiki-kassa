@@ -80,9 +80,13 @@ namespace Notikikassa.Core.Domain
         public int ItemCount { get; set; }
         /// <summary>Сколько единиц продано (сумма количеств по строкам).</summary>
         public int UnitCount { get; set; }
+        public Money Subtotal { get; set; }
+        public int DiscountBasisPoints { get; set; }
+        public Money Discount { get; set; }
         public Money Total { get; set; }
         public Money RefundedTotal { get; set; }
         public PaymentMethod PaymentMethod { get; set; }
+        public bool HasDiscount => DiscountBasisPoints > 0;
         public RefundStatus Status => RefundStatusRules.Of(Total, RefundedTotal);
     }
 

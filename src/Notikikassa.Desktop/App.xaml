@@ -79,7 +79,16 @@
         <DockPanel Grid.Column="1" Background="#F7F7F7">
           <StackPanel DockPanel.Dock="Bottom" Margin="12">
             <TextBlock Text="{Binding SummaryText}" Foreground="Gray"/>
-            <TextBlock Text="{Binding TotalText}" FontSize="34" FontWeight="Bold" Foreground="#1B5E20" Margin="0,4,0,8"/>
+            <DockPanel Margin="0,6,0,0">
+              <TextBox DockPanel.Dock="Right" Width="80" Margin="8,0,0,0" TextAlignment="Right" ToolTip="Скидка на всю продажу в процентах, например 10 или 7,5"
+                       Text="{Binding DiscountText, UpdateSourceTrigger=PropertyChanged}"/>
+              <TextBlock Text="Скидка, %" VerticalAlignment="Center"/>
+            </DockPanel>
+            <TextBlock Style="{StaticResource Err}" Text="{Binding DiscountError}" FontSize="13"/>
+            <DockPanel Margin="0,6,0,0"><TextBlock DockPanel.Dock="Right" Text="{Binding SubtotalText}"/><TextBlock Text="Сумма" Foreground="Gray"/></DockPanel>
+            <DockPanel><TextBlock DockPanel.Dock="Right" Text="{Binding DiscountAmountText}" Foreground="#B00020"/><TextBlock Text="{Binding DiscountLabel}" Foreground="Gray"/></DockPanel>
+            <TextBlock Text="Итого к оплате" Foreground="Gray" Margin="0,6,0,0"/>
+            <TextBlock Text="{Binding TotalText}" FontSize="34" FontWeight="Bold" Foreground="#1B5E20" Margin="0,0,0,8"/>
             <ComboBox ItemsSource="{Binding Payments}" DisplayMemberPath="Title" SelectedItem="{Binding Payment}" FontSize="16" Margin="0,0,0,8"/>
             <TextBlock Style="{StaticResource Err}" Text="{Binding Error}"/>
             <TextBlock Text="{Binding LastSale}" Foreground="#1B5E20" TextWrapping="Wrap"/>
@@ -193,6 +202,7 @@
                 <StackPanel Margin="4"><TextBlock Text="Продаж" Foreground="Gray"/><TextBlock Text="{Binding SalesCountText}" FontSize="22" FontWeight="Bold"/></StackPanel>
                 <StackPanel Margin="4"><TextBlock Text="Продано единиц" Foreground="Gray"/><TextBlock Text="{Binding UnitsText}" FontSize="22" FontWeight="Bold"/></StackPanel>
                 <StackPanel Margin="4"><TextBlock Text="Возвратов" Foreground="Gray"/><TextBlock Text="{Binding RefundsText}" FontSize="18" FontWeight="Bold"/></StackPanel>
+                <StackPanel Margin="4"><TextBlock Text="Скидки (предоставлено)" Foreground="Gray" TextWrapping="Wrap"/><TextBlock Text="{Binding DiscountsText}" FontSize="18" FontWeight="Bold"/></StackPanel>
                 <StackPanel Margin="4"><TextBlock Text="Средний чек" Foreground="Gray"/><TextBlock Text="{Binding AverageText}" FontSize="22" FontWeight="Bold"/></StackPanel>
                 <StackPanel Margin="4"><TextBlock Text="Валовая прибыль (ориентировочно)" Foreground="Gray" TextWrapping="Wrap"/><TextBlock Text="{Binding ProfitText}" FontSize="18" FontWeight="Bold"/></StackPanel>
               </UniformGrid>
@@ -292,6 +302,7 @@
               <DataGridTextColumn Header="Кассир" Binding="{Binding Cashier}"/>
               <DataGridTextColumn Header="Поз." Binding="{Binding Items}"/>
               <DataGridTextColumn Header="шт." Binding="{Binding Units}"/>
+              <DataGridTextColumn Header="Скидка" Binding="{Binding Discount}"/>
               <DataGridTextColumn Header="Сумма" Binding="{Binding Total}"/>
               <DataGridTextColumn Header="Оплата" Binding="{Binding Payment}"/>
               <DataGridTextColumn Header="Статус" Binding="{Binding Status}"/>

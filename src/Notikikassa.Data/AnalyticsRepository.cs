@@ -18,7 +18,8 @@ namespace Notikikassa.Data
             using (var c = _db.Open())
             using (var cmd = Sql.Cmd(c, @"SELECT s.id, s.created_at, s.cashier_id, s.payment_method,
                                                  si.catalog_item_id, si.item_name_snapshot, ci.category_id, cat.name,
-                                                 si.quantity, si.line_total_minor, si.unit_cost_minor
+                                                 si.quantity, si.line_total_minor, si.unit_cost_minor,
+                                                 si.quantity * si.unit_price_minor - si.line_total_minor
                                           FROM sales s
                                           JOIN sale_items si ON si.sale_id = s.id
                                           JOIN catalog_items ci ON ci.id = si.catalog_item_id
@@ -33,7 +34,8 @@ namespace Notikikassa.Data
                         SaleId = r.GetInt64(0), CreatedAt = Db.ParseIso(r.GetValue(1)), CashierId = r.GetInt64(2),
                         Method = SaleRepository.ParseMethod(r.GetString(3)), ItemId = r.GetInt64(4), ItemName = r.GetString(5),
                         CategoryId = r.GetInt64(6), CategoryName = r.GetString(7), Quantity = r.GetInt32(8),
-                        LineTotal = new Money(r.GetInt64(9)), UnitCost = r.IsDBNull(10) ? (Money?)null : new Money(r.GetInt64(10))
+                        LineTotal = new Money(r.GetInt64(9)), UnitCost = r.IsDBNull(10) ? (Money?)null : new Money(r.GetInt64(10)),
+                        Discount = new Money(r.GetInt64(11))
                     });
             return list;
         }

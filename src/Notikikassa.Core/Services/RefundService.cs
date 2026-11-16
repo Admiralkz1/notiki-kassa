@@ -48,7 +48,9 @@ namespace Notikikassa.Core.Services
                 if (w.Quantity <= 0) throw new ValidationException("Количество возврата должно быть больше нуля.");
                 if (w.Quantity > line.RemainingQuantity)
                     throw new ValidationException($"«{line.Item.ItemNameSnapshot}»: можно вернуть не больше {line.RemainingQuantity} шт.");
-                var amount = line.Item.UnitPrice * w.Quantity; // цена на момент продажи
+                // Сумма — доля от фактически оплаченной суммы строки (цена на момент продажи с учётом скидки).
+                var amount = Discounts.RefundAmount(line.Item.LineTotal, line.Item.Quantity, line.RefundedQuantity, w.Quantity);
+                if (amount.Minor <= 0) throw new ValidationException($"«{line.Item.ItemNameSnapshot}»: сумма возврата получается нулевой.");
                 refund.Items.Add(new RefundItem { SaleItemId = w.SaleItemId, Quantity = w.Quantity, Amount = amount });
                 total = total + amount;
             }

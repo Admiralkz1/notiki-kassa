@@ -50,6 +50,7 @@ namespace Notikikassa.Desktop.ViewModels
         private readonly AppServices _ctx; private readonly User _user;
         private readonly Cart _cart = new Cart();
         private string _search = ""; private Category _filter; private string _error; private bool _busy; private bool _hasShift;
+        private string _discountText = ""; private string _discountError;
         private PaymentOption _payment; private string _lastSale;
 
         public ObservableCollection<ItemCardViewModel> Cards { get; } = new ObservableCollection<ItemCardViewModel>();
@@ -71,6 +72,29 @@ namespace Notikikassa.Desktop.ViewModels
         public bool HasShift { get => _hasShift; private set { if (Set(ref _hasShift, value)) { Raise("NoShiftVisibility"); } } }
         public Visibility NoShiftVisibility => HasShift ? Visibility.Collapsed : Visibility.Visible;
         public string TotalText => _cart.Total.ToString();
+        public string SubtotalText => _cart.Subtotal.ToString();
+        public bool HasDiscount => _cart.DiscountBasisPoints > 0;
+        public string DiscountLabel => HasDiscount ? "Скидка " + Discounts.FormatPercent(_cart.DiscountBasisPoints) : "Скидка";
+        public string DiscountAmountText => HasDiscount ? "−" + _cart.Discount : "—";
+        public string DiscountError { get => _discountError; private set => Set(ref _discountError, value); }
+
+        /// <summary>Скидка на всю продажу в процентах (например 10 или 7,5). Её может указать и кассир, и владелец.</summary>
+        public string DiscountText
+        {
+            get => _discountText;
+            set
+            {
+                if (!Set(ref _discountText, value)) return;
+                if (Discounts.TryParsePercent(value, out var bp)) { _cart.SetDiscountBasisPoints(bp); DiscountError = null; }
+                else { _cart.SetDiscountBasisPoints(0); DiscountError = "Скидка — число от 0 до 99,99 %."; }
+                NotifyTotals();
+            }
+        }
+
+        private void NotifyTotals()
+        {
+            foreach (var p in new[] { "TotalText", "SubtotalText", "SummaryText", "HasDiscount", "DiscountLabel", "DiscountAmountText" }) Raise(p);
+        }
         public string SummaryText => $"Позиций: {_cart.LineCount}, единиц: {_cart.UnitCount}";
 
         public RelayCommand CompleteCommand { get; }
@@ -80,7 +104,7 @@ namespace Notikikassa.Desktop.ViewModels
         {
             _ctx = ctx; _user = user; _payment = Payments[0];
             // Кнопка недоступна при пустой корзине, без смены и пока идёт сохранение — защита от двойного оформления.
-            CompleteCommand = new RelayCommand(Complete, () => !_busy && HasShift && !_cart.IsEmpty);
+            CompleteCommand = new RelayCommand(Complete, () => !_busy && HasShift && !_cart.IsEmpty && DiscountError == null);
             ClearFilterCommand = new RelayCommand(() => { FilterCategory = null; SearchText = ""; });
             foreach (var c in _ctx.Catalog.ListCategories(_user)) Categories.Add(c);
             HasShift = _ctx.Shifts.GetOpen(_user) != null;
@@ -115,14 +139,15 @@ namespace Notikikassa.Desktop.ViewModels
         {
             Lines.Clear();
             foreach (var l in _cart.Lines) Lines.Add(new CartLineViewModel(l, this));
-            Raise("TotalText"); Raise("SummaryText");
+            NotifyTotals();
         }
 
         private void Complete()
         {
             if (_busy) return;
             var confirm = MessageBox.Show(
-                $"{SummaryText}\nИтого: {_cart.Total}\nОплата: {Payment.Title}\n\nЗавершить продажу?",
+                $"{SummaryText}\n" + (HasDiscount ? $"Сумма: {_cart.Subtotal}\n{DiscountLabel}: −{_cart.Discount}\n" : "") +
+                $"Итого: {_cart.Total}\nОплата: {Payment.Title}\n\nЗавершить продажу?",
                 "Подтверждение продажи", MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (confirm != MessageBoxResult.Yes) return;
 
@@ -131,8 +156,10 @@ namespace Notikikassa.Desktop.ViewModels
             {
                 var sale = _ctx.Sales.Complete(_user, _cart, Payment.Method);
                 // Корзина очищается только после успешного сохранения.
-                _cart.Clear(); Refresh();
-                LastSale = $"Продажа {sale.SaleNumber} на {sale.Total} оформлена.";
+                _cart.Clear();               // сбрасывает и скидку
+                _discountText = ""; Raise("DiscountText"); DiscountError = null;
+                Refresh();
+                LastSale = $"Продажа {sale.SaleNumber} на {sale.Total} оформлена" + (sale.DiscountBasisPoints > 0 ? $" (скидка {Discounts.FormatPercent(sale.DiscountBasisPoints)}: −{sale.Discount})." : ".");
                 Error = null;
             }
             catch (ValidationException ex)

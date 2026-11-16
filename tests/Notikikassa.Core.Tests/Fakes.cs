@@ -106,7 +106,7 @@ namespace Notikikassa.Core.Tests
                 .Select(s => new SaleSummary
                 {
                     Id = s.Id, SaleNumber = s.SaleNumber, CreatedAt = s.CreatedAt, CashierId = s.CashierId,
-                    CashierName = _users.GetById(s.CashierId)?.Name, ItemCount = s.Items.Count, UnitCount = s.Items.Sum(i => i.Quantity), Total = s.Total,
+                    CashierName = _users.GetById(s.CashierId)?.Name, ItemCount = s.Items.Count, UnitCount = s.Items.Sum(i => i.Quantity), Subtotal = s.Subtotal, DiscountBasisPoints = s.DiscountBasisPoints, Discount = s.Discount, Total = s.Total,
                     RefundedTotal = RefundedOf(s.Id), PaymentMethod = s.PaymentMethod
                 }).ToList();
         }

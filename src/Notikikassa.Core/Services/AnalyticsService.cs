@@ -47,7 +47,9 @@ namespace Notikikassa.Core.Services
                 Revenue = revenue, SalesCount = count, Units = sales.Sum(s => s.Quantity),
                 RefundsCount = refunds.Select(r => r.RefundId).Distinct().Count(), RefundsAmount = refunded,
                 RefundedUnits = refunds.Sum(r => r.Quantity), NetRevenue = revenue - refunded,
-                AverageCheck = Average(revenue, count), Profit = BuildProfit(sales, refunds)
+                AverageCheck = Average(revenue, count), Profit = BuildProfit(sales, refunds),
+                DiscountsTotal = Sum(sales.Select(s => s.Discount)),
+                DiscountedSalesCount = sales.Where(s => s.Discount.Minor > 0).Select(s => s.SaleId).Distinct().Count()
             };
         }
 

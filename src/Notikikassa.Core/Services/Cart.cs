@@ -23,9 +23,22 @@ namespace Notikikassa.Core.Services
         public int UnitCount => _lines.Sum(l => l.Quantity);
         public bool IsEmpty => _lines.Count == 0;
 
-        public Money Total
+        /// <summary>Сумма до скидки.</summary>
+        public Money Subtotal
         {
             get { var t = Money.Zero; foreach (var l in _lines) t = t + l.LineTotal; return t; }
+        }
+
+        /// <summary>Скидка на всю продажу в сотых долях процента (0 — нет).</summary>
+        public int DiscountBasisPoints { get; private set; }
+        public Money Discount => Domain.Discounts.Calculate(Subtotal, DiscountBasisPoints);
+        /// <summary>Итог к оплате после скидки.</summary>
+        public Money Total => Subtotal - Discount;
+
+        public void SetDiscountBasisPoints(int basisPoints)
+        {
+            if (basisPoints < 0 || basisPoints > Domain.Discounts.MaxBasisPoints) throw new ValidationException("Скидка должна быть от 0 до 99,99 %.");
+            DiscountBasisPoints = basisPoints;
         }
 
         public void Add(CatalogItem item)
@@ -48,6 +61,6 @@ namespace Notikikassa.Core.Services
         }
 
         public void Remove(long catalogItemId) => _lines.RemoveAll(l => l.CatalogItemId == catalogItemId);
-        public void Clear() => _lines.Clear();
+        public void Clear() { _lines.Clear(); DiscountBasisPoints = 0; }
     }
 }

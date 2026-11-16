@@ -17,6 +17,8 @@ namespace Notikikassa.Core.Domain
         public int Quantity { get; set; }
         public Money LineTotal { get; set; }
         public Money? UnitCost { get; set; }
+        /// <summary>Скидка, приходящаяся на эту строку (цена × количество − сумма к оплате).</summary>
+        public Money Discount { get; set; }
     }
 
     /// <summary>Возвращённая позиция. Время — момент возврата; кассир — тот, кто провёл исходную продажу.</summary>
@@ -56,6 +58,10 @@ namespace Notikikassa.Core.Domain
         public Money RefundsAmount { get; set; }
         public int RefundedUnits { get; set; }
         public Money NetRevenue { get; set; }
+        /// <summary>Сумма предоставленных скидок (выручка уже за вычетом скидок).</summary>
+        public Money DiscountsTotal { get; set; }
+        /// <summary>Сколько продаж было со скидкой.</summary>
+        public int DiscountedSalesCount { get; set; }
         /// <summary>Средний чек = выручка / число продаж; null, если продаж нет.</summary>
         public Money? AverageCheck { get; set; }
         public ProfitInfo Profit { get; set; }

@@ -38,9 +38,18 @@ namespace Notikikassa.Core.Services
                     Quantity = line.Quantity, UnitPrice = item.SalePrice, UnitCost = item.PurchasePrice
                 });
             }
-            var total = Money.Zero;
-            foreach (var i in sale.Items) total = total + i.LineTotal;
-            sale.Subtotal = total; sale.Total = total;
+            var subtotal = Money.Zero;
+            foreach (var i in sale.Items) subtotal = subtotal + i.LineSubtotal;
+
+            // Скидка считается здесь, из цен каталога, а не берётся из интерфейса; применять её может и кассир, и владелец.
+            var bp = cart.DiscountBasisPoints;
+            if (bp < 0 || bp > Discounts.MaxBasisPoints) throw new ValidationException("Скидка должна быть от 0 до 99,99 %.");
+            var discount = Discounts.Calculate(subtotal, bp);
+            var perLine = Discounts.Allocate(sale.Items.Select(i => i.LineSubtotal.Minor).ToArray(), discount.Minor);
+            for (var k = 0; k < sale.Items.Count; k++) sale.Items[k].LineTotal = new Money(sale.Items[k].LineSubtotal.Minor - perLine[k]);
+
+            sale.Subtotal = subtotal; sale.DiscountBasisPoints = bp; sale.Discount = discount; sale.Total = subtotal - discount;
+            if (sale.Total.Minor <= 0) throw new ValidationException("Итог продажи после скидки должен быть больше нуля.");
 
             _sales.CreateCompleted(sale);
             _audit.Write(actor.Id, "sale_completed", "sale", sale.Id);

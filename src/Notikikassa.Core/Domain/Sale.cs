@@ -18,7 +18,12 @@ namespace Notikikassa.Core.Domain
         public int Quantity { get; set; }
         public Money UnitPrice { get; set; }
         public Money? UnitCost { get; set; }
-        public Money LineTotal => UnitPrice * Quantity;
+        /// <summary>Цена × количество до скидки.</summary>
+        public Money LineSubtotal => UnitPrice * Quantity;
+        private Money? _lineTotal;
+        /// <summary>Сумма строки к оплате (после скидки). Если не задана, равна LineSubtotal.</summary>
+        public Money LineTotal { get => _lineTotal ?? LineSubtotal; set => _lineTotal = value; }
+        public Money LineDiscount => LineSubtotal - LineTotal;
     }
 
     public class Sale
@@ -28,7 +33,12 @@ namespace Notikikassa.Core.Domain
         public string SaleNumber { get; set; }
         public long CashierId { get; set; }
         public long ShiftId { get; set; }
+        /// <summary>Сумма до скидки.</summary>
         public Money Subtotal { get; set; }
+        /// <summary>Скидка в сотых долях процента (10 % = 1000); 0 — без скидки.</summary>
+        public int DiscountBasisPoints { get; set; }
+        public Money Discount { get; set; }
+        /// <summary>Итог к оплате = Subtotal − Discount.</summary>
         public Money Total { get; set; }
         public PaymentMethod PaymentMethod { get; set; }
         public SaleStatus Status { get; set; } = SaleStatus.Completed;

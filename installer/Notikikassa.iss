@@ -23,6 +23,7 @@ WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no
 UninstallDisplayIcon={app}\Notikikassa.exe
+SetupIconFile=..\src\Notikikassa.Desktop\Assets\app.ico
 DisableProgramGroupPage=yes
 
 [Languages]

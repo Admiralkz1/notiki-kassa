@@ -20,7 +20,7 @@ namespace Notikikassa.Data
                                (SELECT COALESCE(SUM(si.quantity),0) FROM sale_items si WHERE si.sale_id = s.id),
                                s.total_minor,
                                COALESCE((SELECT SUM(r.amount_minor) FROM refunds r WHERE r.original_sale_id = s.id), 0),
-                               s.payment_method
+                               s.payment_method, s.subtotal_minor, s.discount_percent_bp, s.discount_minor
                         FROM sales s JOIN users u ON u.id = s.cashier_id WHERE 1=1";
             var kv = new List<object>();
             if (f.Range != null)
@@ -50,7 +50,8 @@ namespace Notikikassa.Data
                     {
                         Id = r.GetInt64(0), SaleNumber = r.GetString(1), CreatedAt = Db.ParseIso(r.GetValue(2)), CashierId = r.GetInt64(3),
                         CashierName = r.GetString(4), ItemCount = r.GetInt32(5), UnitCount = r.GetInt32(6), Total = new Money(r.GetInt64(7)),
-                        RefundedTotal = new Money(r.GetInt64(8)), PaymentMethod = SaleRepository.ParseMethod(r.GetString(9))
+                        RefundedTotal = new Money(r.GetInt64(8)), PaymentMethod = SaleRepository.ParseMethod(r.GetString(9)),
+                        Subtotal = new Money(r.GetInt64(10)), DiscountBasisPoints = r.GetInt32(11), Discount = new Money(r.GetInt64(12))
                     });
             return list;
         }
@@ -60,7 +61,7 @@ namespace Notikikassa.Data
             using (var c = _db.Open())
             {
                 SaleDetails d;
-                using (var cmd = Sql.Cmd(c, @"SELECT s.id,s.sale_number,s.cashier_id,s.shift_id,s.subtotal_minor,s.total_minor,s.payment_method,s.created_at,s.completed_at,u.name
+                using (var cmd = Sql.Cmd(c, @"SELECT s.id,s.sale_number,s.cashier_id,s.shift_id,s.subtotal_minor,s.total_minor,s.payment_method,s.created_at,s.completed_at,u.name,s.discount_percent_bp,s.discount_minor
                                               FROM sales s JOIN users u ON u.id = s.cashier_id WHERE s.id=@id", "@id", saleId))
                 using (var r = cmd.ExecuteReader())
                 {
@@ -72,12 +73,13 @@ namespace Notikikassa.Data
                         {
                             Id = r.GetInt64(0), SaleNumber = r.GetString(1), CashierId = r.GetInt64(2), ShiftId = r.GetInt64(3),
                             Subtotal = new Money(r.GetInt64(4)), Total = new Money(r.GetInt64(5)), PaymentMethod = SaleRepository.ParseMethod(r.GetString(6)),
-                            CreatedAt = Db.ParseIso(r.GetValue(7)), CompletedAt = Db.ParseIso(r.GetValue(8))
+                            CreatedAt = Db.ParseIso(r.GetValue(7)), CompletedAt = Db.ParseIso(r.GetValue(8)),
+                            DiscountBasisPoints = r.GetInt32(10), Discount = new Money(r.GetInt64(11))
                         }
                     };
                 }
 
-                using (var cmd = Sql.Cmd(c, @"SELECT si.id,si.catalog_item_id,si.item_name_snapshot,si.item_type_snapshot,si.sku_snapshot,si.quantity,si.unit_price_minor,si.unit_cost_minor,
+                using (var cmd = Sql.Cmd(c, @"SELECT si.id,si.catalog_item_id,si.item_name_snapshot,si.item_type_snapshot,si.sku_snapshot,si.quantity,si.unit_price_minor,si.unit_cost_minor,si.line_total_minor,
                                                      COALESCE((SELECT SUM(ri.quantity) FROM refund_items ri WHERE ri.sale_item_id = si.id), 0)
                                               FROM sale_items si WHERE si.sale_id=@id ORDER BY si.id", "@id", saleId))
                 using (var r = cmd.ExecuteReader())
@@ -88,9 +90,10 @@ namespace Notikikassa.Data
                             {
                                 Id = r.GetInt64(0), SaleId = saleId, CatalogItemId = r.GetInt64(1), ItemNameSnapshot = r.GetString(2),
                                 ItemTypeSnapshot = r.GetString(3) == "service" ? ItemType.Service : ItemType.Product, SkuSnapshot = Db.Str(r.GetValue(4)),
-                                Quantity = r.GetInt32(5), UnitPrice = new Money(r.GetInt64(6)), UnitCost = r.IsDBNull(7) ? (Money?)null : new Money(r.GetInt64(7))
+                                Quantity = r.GetInt32(5), UnitPrice = new Money(r.GetInt64(6)), UnitCost = r.IsDBNull(7) ? (Money?)null : new Money(r.GetInt64(7)),
+                                LineTotal = new Money(r.GetInt64(8))
                             },
-                            RefundedQuantity = r.GetInt32(8)
+                            RefundedQuantity = r.GetInt32(9)
                         });
 
                 using (var cmd = Sql.Cmd(c, "SELECT id,user_id,shift_id,reason,amount_minor,payment_method,created_at FROM refunds WHERE original_sale_id=@id ORDER BY created_at,id", "@id", saleId))

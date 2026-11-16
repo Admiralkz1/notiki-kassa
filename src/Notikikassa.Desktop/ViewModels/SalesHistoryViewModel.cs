@@ -40,6 +40,7 @@ namespace Notikikassa.Desktop.ViewModels
         public string Cashier => S.CashierName;
         public int Items => S.ItemCount;
         public int Units => S.UnitCount;
+        public string Discount => S.HasDiscount ? $"{Discounts.FormatPercent(S.DiscountBasisPoints)} (−{S.Discount})" : "—";
         public string Total => S.Total.ToString();
         public string Payment => PaymentText.Of(S.PaymentMethod);
         public string Status => RefundStatusRules.Title(S.Status);
@@ -51,7 +52,9 @@ namespace Notikikassa.Desktop.ViewModels
         public RefundLineViewModel(SaleLineDetails line) { Line = line; }
         public string Name => Line.Item.ItemNameSnapshot;
         public string UnitText => Line.Item.UnitPrice.ToString();
-        public string SoldText => $"{Line.Item.Quantity} шт. = {Line.Item.LineTotal}";
+        public string SoldText => Line.Item.LineDiscount.Minor > 0
+            ? $"{Line.Item.Quantity} шт. = {Line.Item.LineSubtotal} − скидка {Line.Item.LineDiscount} = {Line.Item.LineTotal}"
+            : $"{Line.Item.Quantity} шт. = {Line.Item.LineTotal}";
         public string RefundedText => Line.RefundedQuantity == 0 ? "" : $"возвращено {Line.RefundedQuantity} шт.";
         public string ReturnQty { get; set; } = "";
     }
@@ -98,6 +101,7 @@ namespace Notikikassa.Desktop.ViewModels
         public string DetailsHeader => _details == null ? "" :
             $"{_details.Sale.SaleNumber} · {_details.Sale.CreatedAt.ToLocalTime():dd.MM.yyyy HH:mm} · кассир: {_details.CashierName} · {PaymentText.Of(_details.Sale.PaymentMethod)}";
         public string DetailsTotal => _details == null ? "" :
+            (_details.Sale.DiscountBasisPoints > 0 ? $"Сумма: {_details.Sale.Subtotal}\nСкидка {Discounts.FormatPercent(_details.Sale.DiscountBasisPoints)}: −{_details.Sale.Discount}\n" : "") +
             $"Итого: {_details.Sale.Total}" + (_details.RefundedTotal.Minor > 0 ? $", возвращено: {_details.RefundedTotal} ({RefundStatusRules.Title(_details.Status)})" : "");
         public string RefundsText => _details == null ? "" : string.Join("\n", _details.Refunds.Select(r =>
             $"Возврат {r.CreatedAt.ToLocalTime():dd.MM.yyyy HH:mm}: {r.Amount} — {r.Reason}"));

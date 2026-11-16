@@ -119,6 +119,7 @@ namespace Notikikassa.Desktop.ViewModels
         public string NetText { get; private set; } = "";
         public string AverageText { get; private set; } = "";
         public string ProfitText { get; private set; } = "";
+        public string DiscountsText { get; private set; } = "";
         public PlotModel OverviewPlot { get => _overviewPlot; private set => Set(ref _overviewPlot, value); }
 
         // Товар
@@ -164,6 +165,7 @@ namespace Notikikassa.Desktop.ViewModels
                 RefundsText = $"{o.RefundsCount} ({o.RefundsAmount})"; NetText = o.NetRevenue.ToString();
                 AverageText = o.AverageCheck.HasValue ? o.AverageCheck.Value.ToString() : "—";
                 ProfitText = o.Profit.Text;
+                DiscountsText = o.DiscountedSalesCount == 0 ? "—" : $"{o.DiscountsTotal} ({o.DiscountedSalesCount} прод.)";
                 OverviewPlot = ColumnPlot("Динамика: " + _metric.Title, new[] { Tuple.Create("Все товары и услуги", a.Series(_user, range, metric)) }, metric);
 
                 ReloadItem(range, metric);
@@ -176,7 +178,7 @@ namespace Notikikassa.Desktop.ViewModels
                 var cs = a.Cashiers(_user, range);
                 CashierRows.Clear(); foreach (var c in cs) CashierRows.Add(new CashierRow(c));
 
-                foreach (var p in new[] { "RevenueText", "SalesCountText", "UnitsText", "RefundsText", "NetText", "AverageText", "ProfitText" }) Raise(p);
+                foreach (var p in new[] { "RevenueText", "SalesCountText", "UnitsText", "RefundsText", "NetText", "AverageText", "ProfitText", "DiscountsText" }) Raise(p);
             }
             catch (ValidationException ex) { Error = ex.Message; }
         }
