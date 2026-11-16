@@ -228,8 +228,8 @@ namespace Notikikassa.Desktop.ViewModels
             var i = 0;
             foreach (var s in all)
             {
-                var col = new ColumnSeries { Title = s.Item1, FillColor = Palette[i % Palette.Length], StrokeThickness = 0 };
-                foreach (var p in s.Item2) col.Items.Add(new ColumnItem(Scale(p.Value, metric)));
+                var col = new BarSeries { Title = s.Item1, FillColor = Palette[i % Palette.Length], StrokeThickness = 0 };
+                foreach (var p in s.Item2) col.Items.Add(new BarItem(Scale(p.Value, metric)));
                 model.Series.Add(col); i++;
             }
             if (all.Count > 1) model.Legends.Add(new Legend { LegendPosition = LegendPosition.TopRight });
