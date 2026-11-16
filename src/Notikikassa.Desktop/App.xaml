@@ -37,6 +37,7 @@
           <TextBlock Text="{Binding Greeting}" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,24,0"/>
           <Button Content="Касса" Command="{Binding ShowSaleCommand}"/>
           <Button Content="Смена" Command="{Binding ShowShiftCommand}"/>
+          <Button Content="Продажи" Command="{Binding ShowSalesCommand}"/>
           <Button Content="Каталог" Command="{Binding ShowCatalogCommand}"/>
           <Button Content="Сотрудники" Command="{Binding ShowUsersCommand}" Visibility="{Binding UsersVisibility}"/>
           <Button Content="Выйти" Command="{Binding LogoutCommand}"/>
@@ -102,7 +103,7 @@
     </DataTemplate>
 
     <DataTemplate DataType="{x:Type vm:ShiftViewModel}">
-      <StackPanel Width="460" HorizontalAlignment="Left">
+      <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Width="460" HorizontalAlignment="Left">
         <TextBlock Text="Смена" FontSize="24" FontWeight="Bold" Margin="0,0,0,8"/>
         <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Margin="0,0,0,16"/>
         <TextBlock Text="{Binding AmountLabel}"/>
@@ -111,7 +112,87 @@
         <TextBlock Text="{Binding Result}" TextWrapping="Wrap" Margin="0,4,0,8"/>
         <Button Content="Открыть смену" Command="{Binding OpenCommand}" Visibility="{Binding OpenVisibility}"/>
         <Button Content="Закрыть смену" Command="{Binding CloseCommand}" Visibility="{Binding CloseVisibility}"/>
-      </StackPanel>
+
+        <StackPanel Visibility="{Binding CloseVisibility}" Margin="0,16,0,0">
+          <TextBlock Text="Внесение и изъятие наличных" FontWeight="Bold" Margin="0,0,0,4"/>
+          <TextBlock Text="Сумма, ₸"/><TextBox Text="{Binding MoveAmount, UpdateSourceTrigger=PropertyChanged}"/>
+          <TextBlock Text="Основание"/><TextBox Text="{Binding MoveReason, UpdateSourceTrigger=PropertyChanged}"/>
+          <StackPanel Orientation="Horizontal">
+            <Button Content="Внести" Command="{Binding CashInCommand}"/>
+            <Button Content="Изъять" Command="{Binding CashOutCommand}"/>
+          </StackPanel>
+          <ItemsControl ItemsSource="{Binding Movements}" Margin="0,8,0,0"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" FontSize="14" TextWrapping="Wrap"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+        </StackPanel>
+
+        <StackPanel Visibility="{Binding OwnerVisibility}" Margin="0,24,0,0">
+          <TextBlock Text="Смены всех сотрудников" FontWeight="Bold" Margin="0,0,0,4"/>
+          <ItemsControl ItemsSource="{Binding AllShifts}"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" FontSize="14" TextWrapping="Wrap" Margin="0,2"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+        </StackPanel>
+      </StackPanel></ScrollViewer>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type vm:SalesHistoryViewModel}">
+      <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="430"/></Grid.ColumnDefinitions>
+        <DockPanel Grid.Column="0" Margin="0,0,16,0">
+          <WrapPanel DockPanel.Dock="Top">
+            <ComboBox Width="190" FontSize="16" Margin="0,0,8,8" ItemsSource="{Binding Periods}" SelectedItem="{Binding Period}"/>
+            <StackPanel Orientation="Horizontal" Visibility="{Binding CustomVisibility}" Margin="0,0,8,8">
+              <DatePicker SelectedDate="{Binding From}" FontSize="16" Margin="0,0,4,0"/>
+              <DatePicker SelectedDate="{Binding To}" FontSize="16"/>
+            </StackPanel>
+            <ComboBox Width="170" FontSize="16" Margin="0,0,8,8" ItemsSource="{Binding Cashiers}" DisplayMemberPath="Name" SelectedItem="{Binding CashierFilter}" Visibility="{Binding OwnerVisibility}" ToolTip="Кассир"/>
+            <ComboBox Width="170" FontSize="16" Margin="0,0,8,8" ItemsSource="{Binding Categories}" DisplayMemberPath="Name" SelectedItem="{Binding CategoryFilter}" ToolTip="Категория"/>
+            <ComboBox Width="200" FontSize="16" Margin="0,0,8,8" ItemsSource="{Binding Items}" DisplayMemberPath="Name" SelectedItem="{Binding ItemFilter}" ToolTip="Товар"/>
+            <Button Content="Сбросить фильтры" Command="{Binding ResetCommand}" Margin="0,0,0,8"/>
+          </WrapPanel>
+          <TextBlock DockPanel.Dock="Top" Text="{Binding SummaryText}" FontWeight="Bold" Margin="0,0,0,4"/>
+          <TextBlock DockPanel.Dock="Top" Style="{StaticResource Err}" Text="{Binding Error}"/>
+          <DataGrid ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" IsReadOnly="True"
+                    SelectionMode="Single" FontSize="14" HeadersVisibility="Column" CanUserAddRows="False">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="Номер" Binding="{Binding Number}"/>
+              <DataGridTextColumn Header="Дата" Binding="{Binding Date}"/>
+              <DataGridTextColumn Header="Время" Binding="{Binding Time}"/>
+              <DataGridTextColumn Header="Кассир" Binding="{Binding Cashier}"/>
+              <DataGridTextColumn Header="Поз." Binding="{Binding Items}"/>
+              <DataGridTextColumn Header="Сумма" Binding="{Binding Total}"/>
+              <DataGridTextColumn Header="Оплата" Binding="{Binding Payment}"/>
+              <DataGridTextColumn Header="Статус" Binding="{Binding Status}"/>
+            </DataGrid.Columns>
+          </DataGrid>
+        </DockPanel>
+        <ScrollViewer Grid.Column="1" Visibility="{Binding DetailsVisibility}">
+          <StackPanel>
+            <TextBlock Text="{Binding DetailsHeader}" FontWeight="Bold" TextWrapping="Wrap" Margin="0,0,0,8"/>
+            <ItemsControl ItemsSource="{Binding Lines}">
+              <ItemsControl.ItemTemplate><DataTemplate>
+                <Border BorderBrush="#DDD" BorderThickness="0,0,0,1" Padding="0,6">
+                  <StackPanel>
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding UnitText}" Foreground="Gray" FontSize="13"/>
+                    <TextBlock Text="{Binding SoldText}" FontSize="14"/>
+                    <TextBlock Text="{Binding RefundedText}" Foreground="#B00020" FontSize="13"/>
+                    <StackPanel Orientation="Horizontal" Visibility="{Binding DataContext.RefundVisibility, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
+                      <TextBlock Text="Вернуть, шт.:" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="14"/>
+                      <TextBox Width="60" Text="{Binding ReturnQty}" Margin="0" TextAlignment="Center"/>
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+              </DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="{Binding DetailsTotal}" FontSize="18" FontWeight="Bold" TextWrapping="Wrap" Margin="0,10,0,4"/>
+            <TextBlock Text="{Binding RefundsText}" TextWrapping="Wrap" FontSize="13" Foreground="#B00020"/>
+            <StackPanel Visibility="{Binding RefundVisibility}" Margin="0,12,0,0">
+              <TextBlock Text="Причина возврата"/>
+              <TextBox Text="{Binding Reason, UpdateSourceTrigger=PropertyChanged}"/>
+              <TextBlock Text="{Binding Info}" Foreground="#1B5E20" TextWrapping="Wrap"/>
+              <Button Content="Оформить возврат" Command="{Binding RefundCommand}"/>
+              <Button Content="Вернуть всё" Command="{Binding RefundAllCommand}"/>
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
     </DataTemplate>
 
     <DataTemplate DataType="{x:Type vm:CatalogViewModel}">

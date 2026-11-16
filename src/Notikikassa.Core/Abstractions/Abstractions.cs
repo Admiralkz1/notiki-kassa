@@ -64,5 +64,23 @@ namespace Notikikassa.Core.Abstractions
         void Close(Shift shift);
         /// <summary>Сумма наличных продаж смены.</summary>
         Money CashSalesTotal(long shiftId);
+        long AddMovement(CashMovement m);
+        System.Collections.Generic.IList<CashMovement> Movements(long shiftId);
+        Money MovementsTotal(long shiftId, CashMovementType type);
+        /// <summary>Сумма возвратов наличными, оформленных в смене.</summary>
+        Money CashRefundsTotal(long shiftId);
+        System.Collections.Generic.IList<Shift> ListAll();
+    }
+
+    public interface ISaleQueryRepository
+    {
+        System.Collections.Generic.IList<SaleSummary> Search(SaleFilter filter);
+        SaleDetails GetDetails(long saleId);
+    }
+
+    public interface IRefundRepository
+    {
+        /// <summary>Атомарно; внутри транзакции повторно проверяет лимит возврата по строкам, иначе ValidationException и откат.</summary>
+        void Create(Refund refund);
     }
 }

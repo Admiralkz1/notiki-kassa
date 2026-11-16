@@ -58,22 +58,74 @@ namespace Notikikassa.Core.Tests
     public class FakeShifts : IShiftRepository
     {
         public List<Shift> Items = new List<Shift>();
+        public List<CashMovement> MovementItems = new List<CashMovement>();
         public FakeSales Sales;
+        public FakeSaleStore Store;
         public Shift GetOpenForUser(long userId) => Items.FirstOrDefault(s => s.CashierId == userId && s.Status == ShiftStatus.Open);
         public long Insert(Shift s) { s.Id = Items.Count + 1; Items.Add(s); return s.Id; }
         public void Close(Shift s) { }
         public Money CashSalesTotal(long shiftId) =>
             Sales == null ? Money.Zero : new Money(Sales.Items.Where(x => x.ShiftId == shiftId && x.PaymentMethod == PaymentMethod.Cash).Sum(x => x.Total.Minor));
+        public long AddMovement(CashMovement m) { m.Id = MovementItems.Count + 1; MovementItems.Add(m); return m.Id; }
+        public IList<CashMovement> Movements(long shiftId) => MovementItems.Where(m => m.ShiftId == shiftId).ToList();
+        public Money MovementsTotal(long shiftId, CashMovementType type) => new Money(MovementItems.Where(m => m.ShiftId == shiftId && m.Type == type).Sum(m => m.Amount.Minor));
+        public Money CashRefundsTotal(long shiftId) =>
+            Store == null ? Money.Zero : new Money(Store.Refunds.Where(r => r.ShiftId == shiftId && r.PaymentMethod == PaymentMethod.Cash).Sum(r => r.Amount.Minor));
+        public IList<Shift> ListAll() => Items.ToList();
     }
 
     public class FakeSales : ISaleRepository
     {
         public List<Sale> Items = new List<Sale>();
+        private long _itemId;
         public void CreateCompleted(Sale s)
         {
             s.Id = Items.Count + 1;
             s.SaleNumber = SaleNumber.Format(s.CreatedAt, Items.Count + 1);
+            foreach (var i in s.Items) { i.Id = ++_itemId; i.SaleId = s.Id; }
             Items.Add(s);
         }
+    }
+
+    /// <summary>In-memory реализация запросов истории и возвратов поверх FakeSales.</summary>
+    public class FakeSaleStore : ISaleQueryRepository, IRefundRepository
+    {
+        public List<Refund> Refunds = new List<Refund>();
+        private readonly FakeSales _sales; private readonly FakeUsers _users; private readonly FakeItems _catalog;
+        public FakeSaleStore(FakeSales sales, FakeUsers users, FakeItems catalog) { _sales = sales; _users = users; _catalog = catalog; }
+
+        private Money RefundedOf(long saleId) => new Money(Refunds.Where(r => r.OriginalSaleId == saleId).Sum(r => r.Amount.Minor));
+
+        public IList<SaleSummary> Search(SaleFilter f)
+        {
+            return _sales.Items.Where(s =>
+                    (f.Range == null || (s.CreatedAt >= f.Range.FromUtc && s.CreatedAt < f.Range.ToUtc))
+                    && (f.CashierId == null || s.CashierId == f.CashierId)
+                    && (f.CatalogItemId == null || s.Items.Any(i => i.CatalogItemId == f.CatalogItemId))
+                    && (f.CategoryId == null || s.Items.Any(i => _catalog.GetById(i.CatalogItemId)?.CategoryId == f.CategoryId)))
+                .Select(s => new SaleSummary
+                {
+                    Id = s.Id, SaleNumber = s.SaleNumber, CreatedAt = s.CreatedAt, CashierId = s.CashierId,
+                    CashierName = _users.GetById(s.CashierId)?.Name, ItemCount = s.Items.Count, Total = s.Total,
+                    RefundedTotal = RefundedOf(s.Id), PaymentMethod = s.PaymentMethod
+                }).ToList();
+        }
+
+        public SaleDetails GetDetails(long saleId)
+        {
+            var s = _sales.Items.FirstOrDefault(x => x.Id == saleId);
+            if (s == null) return null;
+            var d = new SaleDetails { Sale = s, CashierName = _users.GetById(s.CashierId)?.Name };
+            foreach (var i in s.Items)
+                d.Lines.Add(new SaleLineDetails
+                {
+                    Item = i,
+                    RefundedQuantity = Refunds.Where(r => r.OriginalSaleId == saleId).SelectMany(r => r.Items).Where(ri => ri.SaleItemId == i.Id).Sum(ri => ri.Quantity)
+                });
+            d.Refunds.AddRange(Refunds.Where(r => r.OriginalSaleId == saleId));
+            return d;
+        }
+
+        public void Create(Refund r) { r.Id = Refunds.Count + 1; Refunds.Add(r); }
     }
 }

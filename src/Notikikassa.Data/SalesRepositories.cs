@@ -4,6 +4,7 @@ using System.Globalization;
 using Notikikassa.Core;
 using Notikikassa.Core.Abstractions;
 using Notikikassa.Core.Domain;
+using Notikikassa.Core.Services;
 
 namespace Notikikassa.Data
 {
@@ -48,6 +49,17 @@ namespace Notikikassa.Data
                     sale.Id = 0; sale.SaleNumber = null;
                     throw;
                 }
+            }
+        }
+
+        public static PaymentMethod ParseMethod(string s)
+        {
+            switch (s)
+            {
+                case "cash": return PaymentMethod.Cash;
+                case "card": return PaymentMethod.Card;
+                case "transfer": return PaymentMethod.Transfer;
+                default: return PaymentMethod.Other;
             }
         }
 
@@ -96,6 +108,65 @@ namespace Notikikassa.Data
             {
                 if (cmd.ExecuteNonQuery() != 1) throw new InvalidOperationException("Смена уже закрыта.");
             }
+        }
+
+        public long AddMovement(CashMovement m)
+        {
+            using (var c = _db.Open())
+            {
+                using (var cmd = Sql.Cmd(c, "INSERT INTO kassa_movements(shift_id,user_id,type,amount_minor,reason,created_at) VALUES(@s,@u,@t,@a,@r,@c)",
+                    "@s", m.ShiftId, "@u", m.UserId, "@t", m.Type == CashMovementType.CashIn ? "kassa_in" : "kassa_out",
+                    "@a", m.Amount.Minor, "@r", m.Reason, "@c", Db.Iso(m.CreatedAt))) cmd.ExecuteNonQuery();
+                return Sql.LastId(c);
+            }
+        }
+
+        public System.Collections.Generic.IList<CashMovement> Movements(long shiftId)
+        {
+            var list = new System.Collections.Generic.List<CashMovement>();
+            using (var c = _db.Open())
+            using (var cmd = Sql.Cmd(c, "SELECT id,shift_id,user_id,type,amount_minor,reason,created_at FROM kassa_movements WHERE shift_id=@s ORDER BY created_at,id", "@s", shiftId))
+            using (var r = cmd.ExecuteReader())
+                while (r.Read())
+                    list.Add(new CashMovement
+                    {
+                        Id = r.GetInt64(0), ShiftId = r.GetInt64(1), UserId = r.GetInt64(2),
+                        Type = r.GetString(3) == "kassa_in" ? CashMovementType.CashIn : CashMovementType.CashOut,
+                        Amount = new Money(r.GetInt64(4)), Reason = r.GetString(5), CreatedAt = Db.ParseIso(r.GetValue(6))
+                    });
+            return list;
+        }
+
+        public Money MovementsTotal(long shiftId, CashMovementType type)
+        {
+            using (var c = _db.Open())
+                return new Money(Sql.Scalar(c, "SELECT COALESCE(SUM(amount_minor),0) FROM kassa_movements WHERE shift_id=@s AND type=@t",
+                    "@s", shiftId, "@t", type == CashMovementType.CashIn ? "kassa_in" : "kassa_out"));
+        }
+
+        public Money CashRefundsTotal(long shiftId)
+        {
+            using (var c = _db.Open())
+                return new Money(Sql.Scalar(c, "SELECT COALESCE(SUM(amount_minor),0) FROM refunds WHERE shift_id=@s AND payment_method='cash'", "@s", shiftId));
+        }
+
+        public System.Collections.Generic.IList<Shift> ListAll()
+        {
+            var list = new System.Collections.Generic.List<Shift>();
+            using (var c = _db.Open())
+            using (var cmd = Sql.Cmd(c, "SELECT id,cashier_id,opening_amount_minor,expected_closing_amount_minor,actual_closing_amount_minor,difference_minor,opened_at,closed_at,status FROM kassa_shifts ORDER BY opened_at DESC,id DESC"))
+            using (var r = cmd.ExecuteReader())
+                while (r.Read())
+                    list.Add(new Shift
+                    {
+                        Id = r.GetInt64(0), CashierId = r.GetInt64(1), OpeningAmount = new Money(r.GetInt64(2)),
+                        ExpectedClosingAmount = r.IsDBNull(3) ? (Money?)null : new Money(r.GetInt64(3)),
+                        ActualClosingAmount = r.IsDBNull(4) ? (Money?)null : new Money(r.GetInt64(4)),
+                        Difference = r.IsDBNull(5) ? (Money?)null : new Money(r.GetInt64(5)),
+                        OpenedAt = Db.ParseIso(r.GetValue(6)), ClosedAt = r.IsDBNull(7) ? (DateTime?)null : Db.ParseIso(r.GetValue(7)),
+                        Status = r.GetString(8) == "open" ? ShiftStatus.Open : ShiftStatus.Closed
+                    });
+            return list;
         }
 
         public Money CashSalesTotal(long shiftId)
