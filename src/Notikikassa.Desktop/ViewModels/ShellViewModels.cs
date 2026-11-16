@@ -66,6 +66,8 @@ namespace Notikikassa.Desktop.ViewModels
         public RelayCommand ShowSaleCommand { get; }
         public RelayCommand ShowShiftCommand { get; }
         public RelayCommand ShowSalesCommand { get; }
+        public RelayCommand ShowAnalyticsCommand { get; }
+        public Visibility AnalyticsVisibility => Permissions.Has(User, Permission.ViewAnalytics) ? Visibility.Visible : Visibility.Collapsed;
         public RelayCommand ShowCatalogCommand { get; }
         public RelayCommand ShowUsersCommand { get; }
         public RelayCommand LogoutCommand { get; }
@@ -74,6 +76,7 @@ namespace Notikikassa.Desktop.ViewModels
         {
             _ctx = ctx; User = user;
             ShowSaleCommand = new RelayCommand(() => Current = new SaleViewModel(_ctx, User));
+            ShowAnalyticsCommand = new RelayCommand(() => Current = new AnalyticsViewModel(_ctx, User), () => Permissions.Has(User, Permission.ViewAnalytics));
             ShowSalesCommand = new RelayCommand(() => Current = new SalesHistoryViewModel(_ctx, User));
             ShowShiftCommand = new RelayCommand(() => Current = new ShiftViewModel(_ctx, User));
             ShowCatalogCommand = new RelayCommand(() => Current = new CatalogViewModel(_ctx, User));

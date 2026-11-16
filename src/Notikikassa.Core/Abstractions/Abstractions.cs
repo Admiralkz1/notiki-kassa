@@ -84,3 +84,14 @@ namespace Notikikassa.Core.Abstractions
         void Create(Refund refund);
     }
 }
+
+namespace Notikikassa.Core.Abstractions
+{
+    using Notikikassa.Core.Domain;
+
+    public interface IAnalyticsRepository
+    {
+        System.Collections.Generic.IList<SaleLineFact> SaleLines(DateRange range);
+        System.Collections.Generic.IList<RefundLineFact> RefundLines(DateRange range);
+    }
+}

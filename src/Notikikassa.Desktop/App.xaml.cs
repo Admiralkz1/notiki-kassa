@@ -49,6 +49,7 @@ namespace Notikikassa.Desktop
                 var queryRepo = new SaleQueryRepository(db);
                 var ctx = new AppServices
                 {
+                    Analytics = new AnalyticsService(new AnalyticsRepository(db), users),
                     SaleQuery = new SaleQueryService(queryRepo),
                     Refunds = new RefundService(new RefundRepository(db), queryRepo, shiftRepo, audit, clock),
                     Sales = new SaleService(catalogRepo, new SaleRepository(db), shiftRepo, audit, clock),
@@ -86,6 +87,6 @@ namespace Notikikassa.Desktop
     public class AppServices
     {
         public AuthService Auth; public UserService Users; public CatalogService Catalog; public ImageStore Images;
-        public SaleService Sales; public ShiftService Shifts; public SaleQueryService SaleQuery; public RefundService Refunds;
+        public SaleService Sales; public ShiftService Shifts; public SaleQueryService SaleQuery; public RefundService Refunds; public AnalyticsService Analytics;
     }
 }
