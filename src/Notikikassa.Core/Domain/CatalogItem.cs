@@ -7,6 +7,8 @@ namespace Notikikassa.Core.Domain
     public class CatalogItem
     {
         public long Id { get; set; }
+        /// <summary>Глобально уникальный идентификатор (для будущего объединения данных касс). Задаётся при создании записи.</summary>
+        public string Uid { get; set; }
         public ItemType Type { get; set; }
         public long CategoryId { get; set; }
         public string Name { get; set; }

@@ -162,6 +162,16 @@
           <TextBox Width="100" HorizontalAlignment="Left" Text="{Binding MaxImageMb, UpdateSourceTrigger=PropertyChanged}"/>
           <Button Content="Сохранить настройки" Command="{Binding SaveSettingsCommand}" HorizontalAlignment="Left"/>
 
+          <TextBlock Text="Касса и филиал" FontWeight="Bold" FontSize="18" Margin="0,16,0,2"/>
+          <TextBlock Text="Заполняйте, только если планируется объединять данные нескольких касс или филиалов. Код должен быть уникальным для каждой кассы (до 6 латинских букв и цифр). Если не нужен, оставьте пустым." TextWrapping="Wrap" Foreground="Gray" FontSize="14" Margin="0,0,0,8"/>
+          <TextBlock Text="Название филиала"/>
+          <TextBox Text="{Binding BranchName, UpdateSourceTrigger=PropertyChanged}"/>
+          <TextBlock Text="Код кассы (например A1)"/>
+          <TextBox Width="140" HorizontalAlignment="Left" CharacterCasing="Upper" MaxLength="6" Text="{Binding TerminalCode, UpdateSourceTrigger=PropertyChanged}"/>
+          <TextBlock Text="{Binding DatabaseIdText}" Foreground="Gray" FontSize="13" Margin="0,0,0,4"/>
+          <TextBlock Text="Не копируйте файл базы на другой компьютер: у двух касс будет один идентификатор. Для нового филиала устанавливайте программу заново." TextWrapping="Wrap" Foreground="#B00020" FontSize="13"/>
+          <Button Content="Сохранить филиал и код" Command="{Binding SaveIdentityCommand}" HorizontalAlignment="Left" Margin="0,6,0,0"/>
+
           <TextBlock Style="{StaticResource Err}" Text="{Binding Error}" Margin="0,8,0,0"/>
           <TextBlock Text="{Binding Message}" Foreground="#1B5E20" TextWrapping="Wrap" Margin="0,4,0,0"/>
 

@@ -6,6 +6,8 @@ namespace Notikikassa.Core.Domain
     public class RefundItem
     {
         public long Id { get; set; }
+        /// <summary>Глобально уникальный идентификатор (для будущего объединения данных касс). Задаётся при создании записи.</summary>
+        public string Uid { get; set; }
         public long RefundId { get; set; }
         public long SaleItemId { get; set; }
         public int Quantity { get; set; }
@@ -15,6 +17,8 @@ namespace Notikikassa.Core.Domain
     public class Refund
     {
         public long Id { get; set; }
+        /// <summary>Глобально уникальный идентификатор (для будущего объединения данных касс). Задаётся при создании записи.</summary>
+        public string Uid { get; set; }
         public long OriginalSaleId { get; set; }
         /// <summary>Сотрудник, оформивший возврат.</summary>
         public long UserId { get; set; }
@@ -32,6 +36,8 @@ namespace Notikikassa.Core.Domain
     public class CashMovement
     {
         public long Id { get; set; }
+        /// <summary>Глобально уникальный идентификатор (для будущего объединения данных касс). Задаётся при создании записи.</summary>
+        public string Uid { get; set; }
         public long ShiftId { get; set; }
         public long UserId { get; set; }
         public CashMovementType Type { get; set; }

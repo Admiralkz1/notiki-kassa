@@ -10,6 +10,8 @@ namespace Notikikassa.Core.Domain
     public class SaleItem
     {
         public long Id { get; set; }
+        /// <summary>Глобально уникальный идентификатор (для будущего объединения данных касс). Задаётся при создании записи.</summary>
+        public string Uid { get; set; }
         public long SaleId { get; set; }
         public long CatalogItemId { get; set; }
         public string ItemNameSnapshot { get; set; }
@@ -29,6 +31,8 @@ namespace Notikikassa.Core.Domain
     public class Sale
     {
         public long Id { get; set; }
+        /// <summary>Глобально уникальный идентификатор (для будущего объединения данных касс). Задаётся при создании записи.</summary>
+        public string Uid { get; set; }
         /// <summary>Присваивается репозиторием внутри транзакции: NC-YYYYMMDD-NNNN.</summary>
         public string SaleNumber { get; set; }
         public long CashierId { get; set; }
@@ -50,6 +54,8 @@ namespace Notikikassa.Core.Domain
     public class Shift
     {
         public long Id { get; set; }
+        /// <summary>Глобально уникальный идентификатор (для будущего объединения данных касс). Задаётся при создании записи.</summary>
+        public string Uid { get; set; }
         public long CashierId { get; set; }
         public Money OpeningAmount { get; set; }
         public Money? ExpectedClosingAmount { get; set; }

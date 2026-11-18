@@ -21,6 +21,11 @@ namespace Notikikassa.Data
             using (var cmd = Cmd(c, sql, kv)) return Convert.ToInt64(cmd.ExecuteScalar());
         }
         public static long LastId(SQLiteConnection c) => Scalar(c, "SELECT last_insert_rowid()");
+        /// <summary>Текстовое значение первой ячейки; нет строки или NULL — пустая строка.</summary>
+        public static string Text(SQLiteConnection c, string sql, params object[] kv)
+        {
+            using (var cmd = Cmd(c, sql, kv)) { var v = cmd.ExecuteScalar(); return v == null || v is DBNull ? "" : (string)v; }
+        }
     }
 
     public class UserRepository : IUserRepository
@@ -45,10 +50,11 @@ namespace Notikikassa.Data
 
         public long Insert(User u)
         {
+            if (string.IsNullOrEmpty(u.Uid)) u.Uid = Identity.NewUid();
             using (var c = _db.Open())
             {
-                using (var cmd = Sql.Cmd(c, "INSERT INTO users(name,login,password_hash,password_salt,role,is_active,created_at,updated_at) VALUES(@n,@l,@h,@s,@r,@a,@c,@u)",
-                    "@n", u.Name, "@l", u.Login, "@h", u.PasswordHash, "@s", u.PasswordSalt, "@r", u.Role == Role.Owner ? "owner" : "cashier",
+                using (var cmd = Sql.Cmd(c, "INSERT INTO users(uid,name,login,password_hash,password_salt,role,is_active,created_at,updated_at) VALUES(@uid,@n,@l,@h,@s,@r,@a,@c,@u)",
+                    "@uid", u.Uid, "@n", u.Name, "@l", u.Login, "@h", u.PasswordHash, "@s", u.PasswordSalt, "@r", u.Role == Role.Owner ? "owner" : "cashier",
                     "@a", u.IsActive ? 1 : 0, "@c", Db.Iso(u.CreatedAt), "@u", Db.Iso(u.UpdatedAt)))
                     cmd.ExecuteNonQuery();
                 return Sql.LastId(c);
@@ -122,10 +128,11 @@ namespace Notikikassa.Data
 
         public long Insert(Category x)
         {
+            if (string.IsNullOrEmpty(x.Uid)) x.Uid = Identity.NewUid();
             using (var c = _db.Open())
             {
-                using (var cmd = Sql.Cmd(c, "INSERT INTO categories(name,sort_order,is_active,created_at) VALUES(@n,@s,@a,@c)",
-                    "@n", x.Name, "@s", x.SortOrder, "@a", x.IsActive ? 1 : 0, "@c", Db.Iso(x.CreatedAt))) cmd.ExecuteNonQuery();
+                using (var cmd = Sql.Cmd(c, "INSERT INTO categories(uid,name,sort_order,is_active,created_at) VALUES(@uid,@n,@s,@a,@c)",
+                    "@uid", x.Uid, "@n", x.Name, "@s", x.SortOrder, "@a", x.IsActive ? 1 : 0, "@c", Db.Iso(x.CreatedAt))) cmd.ExecuteNonQuery();
                 return Sql.LastId(c);
             }
         }
@@ -176,10 +183,11 @@ namespace Notikikassa.Data
 
         public long Insert(CatalogItem i)
         {
+            if (string.IsNullOrEmpty(i.Uid)) i.Uid = Identity.NewUid();
             using (var c = _db.Open())
             {
-                using (var cmd = Sql.Cmd(c, "INSERT INTO catalog_items(type,category_id,name,description,sku,barcode,sale_price_minor,purchase_price_minor,image_path,is_active,created_at,updated_at) VALUES(@t,@cat,@n,@d,@sku,@bc,@sp,@pp,@img,@a,@c,@u)",
-                    P(i))) cmd.ExecuteNonQuery();
+                using (var cmd = Sql.Cmd(c, "INSERT INTO catalog_items(uid,type,category_id,name,description,sku,barcode,sale_price_minor,purchase_price_minor,image_path,is_active,created_at,updated_at) VALUES(@uid,@t,@cat,@n,@d,@sku,@bc,@sp,@pp,@img,@a,@c,@u)",
+                    Concat(P(i), "@uid", i.Uid))) cmd.ExecuteNonQuery();
                 return Sql.LastId(c);
             }
         }

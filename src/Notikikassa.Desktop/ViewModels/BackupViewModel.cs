@@ -29,6 +29,13 @@ namespace Notikikassa.Desktop.ViewModels
         public string Message { get => _message; set => Set(ref _message, value); }
         public string Error { get => _error; set => Set(ref _error, value); }
         public BackupRow Selected { get => _selected; set => Set(ref _selected, value); }
+        // Касса и филиал: основа для будущего объединения данных нескольких касс.
+        private string _branchName, _terminalCode;
+        public string BranchName { get => _branchName; set => Set(ref _branchName, value); }
+        public string TerminalCode { get => _terminalCode; set => Set(ref _terminalCode, value); }
+        public string DatabaseIdText { get; private set; }
+        public RelayCommand SaveIdentityCommand { get; }
+
         public string LastBackupText { get; private set; }
         public string WarningText { get; private set; }
         public Visibility WarningVisibility => string.IsNullOrEmpty(WarningText) ? Visibility.Collapsed : Visibility.Visible;
@@ -47,6 +54,7 @@ namespace Notikikassa.Desktop.ViewModels
             CreateCommand = new RelayCommand(CreateNow);
             PickFolderCommand = new RelayCommand(PickFolder);
             SaveSettingsCommand = new RelayCommand(SaveSettings);
+            SaveIdentityCommand = new RelayCommand(SaveIdentity);
             RestoreSelectedCommand = new RelayCommand(() => { if (_selected != null) Restore(System.IO.Path.Combine(_ctx.Paths.Backups, _selected.File.FileName)); else Error = "Выберите копию в списке."; });
             RestoreFileCommand = new RelayCommand(() =>
             {
@@ -55,6 +63,7 @@ namespace Notikikassa.Desktop.ViewModels
             });
             var s = _ctx.Settings.Load();
             ExternalFolder = s.BackupFolder ?? ""; MaxImageMb = s.MaxImageMb.ToString();
+            BranchName = _ctx.Meta.BranchName; TerminalCode = _ctx.Meta.TerminalCode; DatabaseIdText = "Идентификатор базы: " + _ctx.Meta.DatabaseId;
             Refresh();
         }
 
@@ -86,6 +95,20 @@ namespace Notikikassa.Desktop.ViewModels
             _ctx.Images.MaxBytes = s.MaxImageBytes;
             Message = "Настройки сохранены.";
             Refresh();
+        }
+
+        private void SaveIdentity()
+        {
+            Error = null; Message = null;
+            try
+            {
+                _ctx.Meta.SaveIdentity(BranchName, TerminalCode);
+                TerminalCode = _ctx.Meta.TerminalCode; // показываем нормализованный код (верхний регистр)
+                Message = string.IsNullOrEmpty(TerminalCode)
+                    ? "Код кассы не задан: номера продаж остаются в обычном виде."
+                    : $"Сохранено. Новые продажи получат номера вида NC-{TerminalCode}-ГГГГММДД-0001. Уже созданные номера не меняются.";
+            }
+            catch (ValidationException ex) { Error = ex.Message; }
         }
 
         private void CreateNow()

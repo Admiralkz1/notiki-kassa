@@ -80,7 +80,7 @@ namespace Notikikassa.Desktop
                     Users = new UserService(users, audit, clock),
                     Catalog = new CatalogService(new CategoryRepository(db), catalogRepo, audit, clock),
                     Images = new ImageStore(paths.ProductImages) { MaxBytes = settingsStore.Load().MaxImageBytes },
-                    Backup = backup, Settings = settingsStore, BackupState = new BackupState(), Paths = paths
+                    Backup = backup, Settings = settingsStore, BackupState = new BackupState(), Paths = paths, Meta = new AppMetaRepository(db)
                 };
                 _scheduler = new BackupScheduler(ctx, clock);
                 var shell = new ShellViewModel(ctx);
@@ -134,6 +134,6 @@ namespace Notikikassa.Desktop
     {
         public AuthService Auth; public UserService Users; public CatalogService Catalog; public ImageStore Images;
         public SaleService Sales; public ShiftService Shifts; public SaleQueryService SaleQuery; public RefundService Refunds; public AnalyticsService Analytics;
-        public BackupService Backup; public SettingsStore Settings; public BackupState BackupState; public AppPaths Paths;
+        public BackupService Backup; public SettingsStore Settings; public BackupState BackupState; public AppPaths Paths; public AppMetaRepository Meta;
     }
 }

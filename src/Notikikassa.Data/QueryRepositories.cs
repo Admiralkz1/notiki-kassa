@@ -117,6 +117,7 @@ namespace Notikikassa.Data
 
         public void Create(Refund refund)
         {
+            if (string.IsNullOrEmpty(refund.Uid)) refund.Uid = Identity.NewUid();
             using (var c = _db.Open())
             {
                 // BEGIN IMMEDIATE: блокировка записи берётся сразу, поэтому два одновременных возврата
@@ -133,16 +134,17 @@ namespace Notikikassa.Data
                             throw new ValidationException($"Нельзя вернуть больше проданного: осталось {sold - already} шт.");
                     }
 
-                    using (var cmd = Sql.Cmd(c, "INSERT INTO refunds(original_sale_id,user_id,shift_id,reason,amount_minor,payment_method,created_at) VALUES(@s,@u,@sh,@r,@a,@pm,@c)",
-                        "@s", refund.OriginalSaleId, "@u", refund.UserId, "@sh", refund.ShiftId, "@r", refund.Reason, "@a", refund.Amount.Minor,
+                    using (var cmd = Sql.Cmd(c, "INSERT INTO refunds(uid,original_sale_id,user_id,shift_id,reason,amount_minor,payment_method,created_at) VALUES(@uid,@s,@u,@sh,@r,@a,@pm,@c)",
+                        "@uid", refund.Uid, "@s", refund.OriginalSaleId, "@u", refund.UserId, "@sh", refund.ShiftId, "@r", refund.Reason, "@a", refund.Amount.Minor,
                         "@pm", SaleRepository.Method(refund.PaymentMethod), "@c", Db.Iso(refund.CreatedAt)))
                         cmd.ExecuteNonQuery();
                     refund.Id = Sql.LastId(c);
 
                     foreach (var i in refund.Items)
                     {
-                        using (var cmd = Sql.Cmd(c, "INSERT INTO refund_items(refund_id,sale_item_id,quantity,amount_minor) VALUES(@r,@si,@q,@a)",
-                            "@r", refund.Id, "@si", i.SaleItemId, "@q", i.Quantity, "@a", i.Amount.Minor))
+                        if (string.IsNullOrEmpty(i.Uid)) i.Uid = Identity.NewUid();
+                        using (var cmd = Sql.Cmd(c, "INSERT INTO refund_items(uid,refund_id,sale_item_id,quantity,amount_minor) VALUES(@uid,@r,@si,@q,@a)",
+                            "@uid", i.Uid, "@r", refund.Id, "@si", i.SaleItemId, "@q", i.Quantity, "@a", i.Amount.Minor))
                             cmd.ExecuteNonQuery();
                         i.RefundId = refund.Id;
                     }
@@ -151,7 +153,8 @@ namespace Notikikassa.Data
                 catch
                 {
                     try { using (var rb = Sql.Cmd(c, "ROLLBACK")) rb.ExecuteNonQuery(); } catch { }
-                    refund.Id = 0;
+                    refund.Id = 0; refund.Uid = null;
+                    foreach (var i in refund.Items) { i.Id = 0; i.Uid = null; }
                     throw;
                 }
             }

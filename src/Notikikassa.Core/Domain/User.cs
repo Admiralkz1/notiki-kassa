@@ -5,6 +5,8 @@ namespace Notikikassa.Core.Domain
     public class User
     {
         public long Id { get; set; }
+        /// <summary>Глобально уникальный идентификатор (для будущего объединения данных касс). Задаётся при создании записи.</summary>
+        public string Uid { get; set; }
         public string Name { get; set; }
         public string Login { get; set; }
         public string PasswordHash { get; set; }

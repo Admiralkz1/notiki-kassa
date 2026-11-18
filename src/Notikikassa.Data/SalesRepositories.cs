@@ -22,13 +22,15 @@ namespace Notikikassa.Data
                 {
                     // Номер считаем внутри транзакции по локальной дате кассы; UNIQUE(sale_number) — страховка.
                     var localDate = sale.CreatedAt.ToLocalTime();
-                    var prefix = SaleNumber.Prefix(localDate);
+                    var terminal = Sql.Text(c, "SELECT value FROM app_meta WHERE key = 'terminal_code'");
+                    var prefix = SaleNumber.Prefix(localDate, terminal);
                     var last = Sql.Scalar(c, "SELECT COALESCE(MAX(CAST(substr(sale_number, @from) AS INTEGER)),0) FROM sales WHERE sale_number LIKE @p",
                         "@from", prefix.Length + 1, "@p", prefix + "%");
-                    sale.SaleNumber = SaleNumber.Format(localDate, (int)last + 1);
+                    sale.SaleNumber = SaleNumber.Format(localDate, (int)last + 1, terminal);
+                    if (string.IsNullOrEmpty(sale.Uid)) sale.Uid = Identity.NewUid();
 
-                    using (var cmd = Sql.Cmd(c, "INSERT INTO sales(sale_number,cashier_id,shift_id,subtotal_minor,total_minor,payment_method,status,created_at,completed_at,discount_percent_bp,discount_minor) VALUES(@n,@u,@sh,@st,@t,@pm,'completed',@c,@cc,@dbp,@dm)",
-                        "@n", sale.SaleNumber, "@u", sale.CashierId, "@sh", sale.ShiftId, "@st", sale.Subtotal.Minor, "@t", sale.Total.Minor,
+                    using (var cmd = Sql.Cmd(c, "INSERT INTO sales(uid,sale_number,cashier_id,shift_id,subtotal_minor,total_minor,payment_method,status,created_at,completed_at,discount_percent_bp,discount_minor) VALUES(@uid,@n,@u,@sh,@st,@t,@pm,'completed',@c,@cc,@dbp,@dm)",
+                        "@uid", sale.Uid, "@n", sale.SaleNumber, "@u", sale.CashierId, "@sh", sale.ShiftId, "@st", sale.Subtotal.Minor, "@t", sale.Total.Minor,
                         "@dbp", sale.DiscountBasisPoints, "@dm", sale.Discount.Minor,
                         "@pm", Method(sale.PaymentMethod), "@c", Db.Iso(sale.CreatedAt), "@cc", Db.Iso(sale.CompletedAt)))
                         cmd.ExecuteNonQuery();
@@ -36,8 +38,9 @@ namespace Notikikassa.Data
 
                     foreach (var i in sale.Items)
                     {
-                        using (var cmd = Sql.Cmd(c, "INSERT INTO sale_items(sale_id,catalog_item_id,item_name_snapshot,item_type_snapshot,sku_snapshot,quantity,unit_price_minor,unit_cost_minor,line_total_minor) VALUES(@s,@ci,@n,@ty,@sku,@q,@p,@co,@lt)",
-                            "@s", sale.Id, "@ci", i.CatalogItemId, "@n", i.ItemNameSnapshot, "@ty", i.ItemTypeSnapshot == ItemType.Service ? "service" : "product",
+                        if (string.IsNullOrEmpty(i.Uid)) i.Uid = Identity.NewUid();
+                        using (var cmd = Sql.Cmd(c, "INSERT INTO sale_items(uid,sale_id,catalog_item_id,item_name_snapshot,item_type_snapshot,sku_snapshot,quantity,unit_price_minor,unit_cost_minor,line_total_minor) VALUES(@uid,@s,@ci,@n,@ty,@sku,@q,@p,@co,@lt)",
+                            "@uid", i.Uid, "@s", sale.Id, "@ci", i.CatalogItemId, "@n", i.ItemNameSnapshot, "@ty", i.ItemTypeSnapshot == ItemType.Service ? "service" : "product",
                             "@sku", i.SkuSnapshot, "@q", i.Quantity, "@p", i.UnitPrice.Minor, "@co", i.UnitCost.HasValue ? (object)i.UnitCost.Value.Minor : null, "@lt", i.LineTotal.Minor))
                             cmd.ExecuteNonQuery();
                         i.Id = Sql.LastId(c);
@@ -48,7 +51,8 @@ namespace Notikikassa.Data
                 catch
                 {
                     tx.Rollback();
-                    sale.Id = 0; sale.SaleNumber = null;
+                    sale.Id = 0; sale.SaleNumber = null; sale.Uid = null;
+                    foreach (var i in sale.Items) { i.Id = 0; i.Uid = null; }
                     throw;
                 }
             }
@@ -94,10 +98,11 @@ namespace Notikikassa.Data
 
         public long Insert(Shift s)
         {
+            if (string.IsNullOrEmpty(s.Uid)) s.Uid = Identity.NewUid();
             using (var c = _db.Open())
             {
-                using (var cmd = Sql.Cmd(c, "INSERT INTO kassa_shifts(cashier_id,opening_amount_minor,opened_at,status) VALUES(@u,@o,@t,'open')",
-                    "@u", s.CashierId, "@o", s.OpeningAmount.Minor, "@t", Db.Iso(s.OpenedAt))) cmd.ExecuteNonQuery();
+                using (var cmd = Sql.Cmd(c, "INSERT INTO kassa_shifts(uid,cashier_id,opening_amount_minor,opened_at,status) VALUES(@uid,@u,@o,@t,'open')",
+                    "@uid", s.Uid, "@u", s.CashierId, "@o", s.OpeningAmount.Minor, "@t", Db.Iso(s.OpenedAt))) cmd.ExecuteNonQuery();
                 return Sql.LastId(c);
             }
         }
@@ -114,10 +119,11 @@ namespace Notikikassa.Data
 
         public long AddMovement(CashMovement m)
         {
+            if (string.IsNullOrEmpty(m.Uid)) m.Uid = Identity.NewUid();
             using (var c = _db.Open())
             {
-                using (var cmd = Sql.Cmd(c, "INSERT INTO kassa_movements(shift_id,user_id,type,amount_minor,reason,created_at) VALUES(@s,@u,@t,@a,@r,@c)",
-                    "@s", m.ShiftId, "@u", m.UserId, "@t", m.Type == CashMovementType.CashIn ? "kassa_in" : "kassa_out",
+                using (var cmd = Sql.Cmd(c, "INSERT INTO kassa_movements(uid,shift_id,user_id,type,amount_minor,reason,created_at) VALUES(@uid,@s,@u,@t,@a,@r,@c)",
+                    "@uid", m.Uid, "@s", m.ShiftId, "@u", m.UserId, "@t", m.Type == CashMovementType.CashIn ? "kassa_in" : "kassa_out",
                     "@a", m.Amount.Minor, "@r", m.Reason, "@c", Db.Iso(m.CreatedAt))) cmd.ExecuteNonQuery();
                 return Sql.LastId(c);
             }
