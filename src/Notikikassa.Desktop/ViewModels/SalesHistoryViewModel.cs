@@ -12,16 +12,7 @@ namespace Notikikassa.Desktop.ViewModels
 {
     public static class PaymentText
     {
-        public static string Of(PaymentMethod m)
-        {
-            switch (m)
-            {
-                case PaymentMethod.Cash: return "Наличные";
-                case PaymentMethod.Card: return "Карта / терминал";
-                case PaymentMethod.Transfer: return "Перевод";
-                default: return "Другое";
-            }
-        }
+        public static string Of(PaymentMethod m) => PaymentMethods.Title(m);
     }
 
     public class PeriodOption

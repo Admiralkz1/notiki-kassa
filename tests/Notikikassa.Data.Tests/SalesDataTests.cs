@@ -41,7 +41,7 @@ namespace Notikikassa.Data.Tests
             {
                 e.Shifts.Open(e.Owner, Money.FromTenge(10000));
                 var s1 = e.Sales.Complete(e.Owner, e.Cart(3), PaymentMethod.Cash);
-                var s2 = e.Sales.Complete(e.Owner, e.Cart(1), PaymentMethod.Card);
+                var s2 = e.Sales.Complete(e.Owner, e.Cart(1), PaymentMethod.KaspiTransfer);
                 var local = e.Clock.UtcNow.ToLocalTime();
                 Assert.Equal(SaleNumber.Format(local, 1), s1.SaleNumber);
                 Assert.Equal(SaleNumber.Format(local, 2), s2.SaleNumber);

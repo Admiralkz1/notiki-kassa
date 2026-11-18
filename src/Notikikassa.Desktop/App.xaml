@@ -5,113 +5,365 @@
              xmlns:vm="clr-namespace:Notikikassa.Desktop.ViewModels"
              ShutdownMode="OnMainWindowClose">
   <Application.Resources>
-    <Style TargetType="TextBlock"><Setter Property="FontSize" Value="16"/></Style>
-    <Style TargetType="TextBox"><Setter Property="FontSize" Value="16"/><Setter Property="Padding" Value="8"/><Setter Property="Margin" Value="0,4,0,12"/></Style>
-    <Style TargetType="Button"><Setter Property="FontSize" Value="16"/><Setter Property="Padding" Value="16,10"/><Setter Property="Margin" Value="0,4,8,4"/></Style>
+    <!-- ===== Палитра ===== -->
+    <SolidColorBrush x:Key="WindowBrush" Color="#F3F4F6"/>
+    <SolidColorBrush x:Key="TextBrush" Color="#111827"/>
+    <SolidColorBrush x:Key="MutedBrush" Color="#6B7280"/>
+    <SolidColorBrush x:Key="BorderBrushSoft" Color="#E5E7EB"/>
+    <SolidColorBrush x:Key="PrimaryBrush" Color="#2563EB"/>
+    <SolidColorBrush x:Key="SuccessBrush" Color="#16A34A"/>
+    <SolidColorBrush x:Key="DangerBrush" Color="#DC2626"/>
+    <SolidColorBrush x:Key="WarningBrush" Color="#D97706"/>
+    <SolidColorBrush x:Key="KaspiBrush" Color="#F14635"/>
+    <SolidColorBrush x:Key="QrBrush" Color="#7C3AED"/>
+    <SolidColorBrush x:Key="DarkBrush" Color="#111827"/>
+    <SolidColorBrush x:Key="AccentBrush" Color="#38BDF8"/>
+    <SolidColorBrush x:Key="WhiteBrush" Color="#FFFFFF"/>
+
+    <!-- ===== Кнопки: основа (синяя) и цветные варианты ===== -->
+    <Style x:Key="BaseButton" TargetType="Button">
+      <Setter Property="FontSize" Value="16"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="Background" Value="{StaticResource PrimaryBrush}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource PrimaryBrush}"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="18,10"/>
+      <Setter Property="Margin" Value="0,4,8,4"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Focusable" Value="True"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Opacity" Value="0.88"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bd" Property="Opacity" Value="0.7"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Bd" Property="Opacity" Value="0.35"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource BaseButton}"/>
+    <Style x:Key="SuccessButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
+      <Setter Property="Background" Value="{StaticResource SuccessBrush}"/><Setter Property="BorderBrush" Value="{StaticResource SuccessBrush}"/>
+    </Style>
+    <Style x:Key="DangerButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
+      <Setter Property="Background" Value="{StaticResource DangerBrush}"/><Setter Property="BorderBrush" Value="{StaticResource DangerBrush}"/>
+    </Style>
+    <Style x:Key="WarningButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
+      <Setter Property="Background" Value="{StaticResource WarningBrush}"/><Setter Property="BorderBrush" Value="{StaticResource WarningBrush}"/>
+    </Style>
+    <Style x:Key="OutlineButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
+      <Setter Property="Background" Value="White"/><Setter Property="Foreground" Value="{StaticResource PrimaryBrush}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource PrimaryBrush}"/><Setter Property="BorderThickness" Value="2"/>
+    </Style>
+    <Style x:Key="OutlineDangerButton" TargetType="Button" BasedOn="{StaticResource OutlineButton}">
+      <Setter Property="Foreground" Value="{StaticResource DangerBrush}"/><Setter Property="BorderBrush" Value="{StaticResource DangerBrush}"/>
+    </Style>
+    <!-- Быстрые кнопки скидки: красные -->
+    <Style x:Key="DiscountChip" TargetType="Button" BasedOn="{StaticResource DangerButton}">
+      <Setter Property="Padding" Value="0,9"/><Setter Property="Margin" Value="0,0,6,0"/><Setter Property="FontSize" Value="16"/>
+    </Style>
+    <Style x:Key="NavButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
+      <Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="Padding" Value="14,8"/><Setter Property="Margin" Value="0"/>
+    </Style>
+    <Style x:Key="QtyButton" TargetType="Button" BasedOn="{StaticResource OutlineButton}">
+      <Setter Property="Padding" Value="12,2"/><Setter Property="Margin" Value="0"/><Setter Property="FontSize" Value="18"/>
+    </Style>
+    <Style x:Key="GhostDangerButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
+      <Setter Property="Background" Value="#FEE2E2"/><Setter Property="BorderBrush" Value="#FEE2E2"/><Setter Property="Foreground" Value="{StaticResource DangerBrush}"/>
+      <Setter Property="Padding" Value="10,2"/><Setter Property="Margin" Value="6,0,0,0"/>
+    </Style>
+    <!-- Карточка товара: нажатие на всю карточку добавляет в продажу -->
+    <Style x:Key="CardButton" TargetType="Button">
+      <Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="{StaticResource BorderBrushSoft}"/>
+      <Setter Property="BorderThickness" Value="1.5"/><Setter Property="Margin" Value="6"/><Setter Property="Padding" Value="10"/>
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource PrimaryBrush}"/><Setter TargetName="Bd" Property="Background" Value="#EFF6FF"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bd" Property="Background" Value="#DBEAFE"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Способ оплаты: крупные плитки-переключатели -->
+    <Style x:Key="PayTile" TargetType="RadioButton">
+      <Setter Property="FontSize" Value="17"/><Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource PrimaryBrush}"/>
+      <Setter Property="Margin" Value="0,0,6,0"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="Bd" Background="White" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="2.5" CornerRadius="12" Padding="6,16">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Opacity" Value="0.85"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{Binding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}"/>
+                <Setter Property="Foreground" Value="White"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="PayCash" TargetType="RadioButton" BasedOn="{StaticResource PayTile}"><Setter Property="BorderBrush" Value="{StaticResource SuccessBrush}"/></Style>
+    <Style x:Key="PayKaspi" TargetType="RadioButton" BasedOn="{StaticResource PayTile}"><Setter Property="BorderBrush" Value="{StaticResource KaspiBrush}"/></Style>
+    <Style x:Key="PayQr" TargetType="RadioButton" BasedOn="{StaticResource PayTile}"><Setter Property="BorderBrush" Value="{StaticResource QrBrush}"/><Setter Property="Margin" Value="0"/></Style>
+
+    <!-- ===== Поля ввода ===== -->
+    <Style TargetType="TextBox">
+      <Setter Property="FontSize" Value="16"/><Setter Property="Padding" Value="10,8"/><Setter Property="Margin" Value="0,4,0,12"/>
+      <Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="#D1D5DB"/><Setter Property="BorderThickness" Value="1.5"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TextBox">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8">
+              <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource PrimaryBrush}"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Bd" Property="Opacity" Value="0.5"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="PasswordBox">
+      <Setter Property="FontSize" Value="16"/><Setter Property="Padding" Value="10,8"/>
+      <Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="#D1D5DB"/><Setter Property="BorderThickness" Value="1.5"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="PasswordBox">
+            <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8">
+              <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource PrimaryBrush}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ComboBox"><Setter Property="FontSize" Value="16"/><Setter Property="MinHeight" Value="40"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
+    <Style TargetType="CheckBox"><Setter Property="FontSize" Value="16"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
+
+    <!-- ===== Таблицы ===== -->
+    <Style TargetType="DataGridColumnHeader">
+      <Setter Property="Background" Value="#F3F4F6"/><Setter Property="Foreground" Value="#374151"/><Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Padding" Value="10,8"/><Setter Property="BorderBrush" Value="{StaticResource BorderBrushSoft}"/><Setter Property="BorderThickness" Value="0,0,0,1"/>
+    </Style>
+    <Style TargetType="DataGrid">
+      <Setter Property="Background" Value="White"/><Setter Property="RowBackground" Value="White"/><Setter Property="AlternatingRowBackground" Value="#F9FAFB"/>
+      <Setter Property="AlternationCount" Value="2"/><Setter Property="BorderBrush" Value="{StaticResource BorderBrushSoft}"/><Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="GridLinesVisibility" Value="Horizontal"/><Setter Property="HorizontalGridLinesBrush" Value="#F3F4F6"/>
+      <Setter Property="RowHeight" Value="36"/><Setter Property="HeadersVisibility" Value="Column"/><Setter Property="CanUserAddRows" Value="False"/>
+    </Style>
+
     <Style x:Key="Err" TargetType="TextBlock"><Setter Property="Foreground" Value="#B00020"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+    <Style x:Key="H1" TargetType="TextBlock"><Setter Property="FontSize" Value="24"/><Setter Property="FontWeight" Value="Bold"/><Setter Property="Foreground" Value="{StaticResource TextBrush}"/><Setter Property="Margin" Value="0,0,0,8"/></Style>
+    <Style x:Key="Hint" TargetType="TextBlock"><Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="{StaticResource MutedBrush}"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+    <Style x:Key="Card" TargetType="Border"><Setter Property="Background" Value="White"/><Setter Property="CornerRadius" Value="16"/><Setter Property="Padding" Value="20"/></Style>
 
     <DataTemplate DataType="{x:Type vm:FirstRunViewModel}">
-      <StackPanel Width="380" VerticalAlignment="Center" HorizontalAlignment="Center">
-        <TextBlock Text="Первый запуск" FontSize="26" FontWeight="Bold" Margin="0,0,0,8"/>
-        <TextBlock Text="Создайте учётную запись владельца." Margin="0,0,0,16"/>
-        <TextBlock Text="Имя"/><TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"/>
-        <TextBlock Text="Логин"/><TextBox Text="{Binding Login, UpdateSourceTrigger=PropertyChanged}"/>
-        <TextBlock Text="Пароль (не менее 4 символов)"/><PasswordBox x:Name="Pw" FontSize="16" Padding="8" Margin="0,4,0,12" PasswordChanged="OnPasswordChanged"/>
-        <TextBlock Style="{StaticResource Err}" Text="{Binding Error}"/>
-        <Button Content="Создать владельца" Command="{Binding SubmitCommand}"/>
-      </StackPanel>
+      <Border Style="{StaticResource Card}" Width="440" VerticalAlignment="Center" HorizontalAlignment="Center">
+        <Border.Effect><DropShadowEffect BlurRadius="30" ShadowDepth="0" Opacity="0.15"/></Border.Effect>
+        <StackPanel>
+          <TextBlock Text="Добро пожаловать" Style="{StaticResource H1}" FontSize="28"/>
+          <TextBlock Text="Создайте учётную запись владельца. Она нужна для настройки каталога, кассиров и отчётов." Style="{StaticResource Hint}" FontSize="14" Margin="0,0,0,18"/>
+          <TextBlock Text="Имя"/><TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"/>
+          <TextBlock Text="Логин"/><TextBox Text="{Binding Login, UpdateSourceTrigger=PropertyChanged}"/>
+          <TextBlock Text="Пароль (не менее 4 символов)"/><PasswordBox x:Name="Pw" Margin="0,4,0,12" PasswordChanged="OnPasswordChanged"/>
+          <TextBlock Style="{StaticResource Err}" Text="{Binding Error}"/>
+          <Button Style="{StaticResource SuccessButton}" Content="Создать владельца" Command="{Binding SubmitCommand}" Padding="18,14" Margin="0,8,0,0" IsDefault="True"/>
+        </StackPanel>
+      </Border>
     </DataTemplate>
 
     <DataTemplate DataType="{x:Type vm:LoginViewModel}">
-      <StackPanel Width="380" VerticalAlignment="Center" HorizontalAlignment="Center">
-        <TextBlock Text="Notiki kassa" FontSize="26" FontWeight="Bold" Margin="0,0,0,16"/>
-        <TextBlock Text="Логин"/><TextBox Text="{Binding Login, UpdateSourceTrigger=PropertyChanged}"/>
-        <TextBlock Text="Пароль"/><PasswordBox FontSize="16" Padding="8" Margin="0,4,0,12" PasswordChanged="OnPasswordChanged"/>
-        <TextBlock Style="{StaticResource Err}" Text="{Binding Error}"/>
-        <Button Content="Войти" Command="{Binding SubmitCommand}" IsDefault="True"/>
-      </StackPanel>
+      <Border Style="{StaticResource Card}" Width="420" VerticalAlignment="Center" HorizontalAlignment="Center">
+        <Border.Effect><DropShadowEffect BlurRadius="30" ShadowDepth="0" Opacity="0.15"/></Border.Effect>
+        <StackPanel>
+          <TextBlock Text="Notiki kassa" Style="{StaticResource H1}" FontSize="30" Foreground="{StaticResource PrimaryBrush}"/>
+          <TextBlock Text="Войдите, чтобы начать работу" Style="{StaticResource Hint}" FontSize="14" Margin="0,0,0,18"/>
+          <TextBlock Text="Логин"/><TextBox Text="{Binding Login, UpdateSourceTrigger=PropertyChanged}"/>
+          <TextBlock Text="Пароль"/><PasswordBox Margin="0,4,0,12" PasswordChanged="OnPasswordChanged"/>
+          <TextBlock Style="{StaticResource Err}" Text="{Binding Error}"/>
+          <Button Style="{StaticResource PrimaryButton}" Content="Войти" Command="{Binding SubmitCommand}" IsDefault="True" Padding="18,14" Margin="0,8,0,0"/>
+        </StackPanel>
+      </Border>
     </DataTemplate>
 
     <DataTemplate DataType="{x:Type vm:HomeViewModel}">
       <DockPanel Margin="16">
-        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal">
-          <TextBlock Text="{Binding Greeting}" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,24,0"/>
-          <Button Content="Касса" Command="{Binding ShowSaleCommand}"/>
-          <Button Content="Смена" Command="{Binding ShowShiftCommand}"/>
-          <Button Content="Продажи" Command="{Binding ShowSalesCommand}"/>
-          <Button Content="Аналитика" Command="{Binding ShowAnalyticsCommand}" Visibility="{Binding AnalyticsVisibility}"/>
-          <Button Content="Резервные копии" Command="{Binding ShowBackupCommand}" Visibility="{Binding BackupVisibility}"/>
-          <Button Content="Каталог" Command="{Binding ShowCatalogCommand}"/>
-          <Button Content="Сотрудники" Command="{Binding ShowUsersCommand}" Visibility="{Binding UsersVisibility}"/>
-          <Button Content="Выйти" Command="{Binding LogoutCommand}"/>
-        </StackPanel>
-        <TextBlock DockPanel.Dock="Top" Text="{Binding BackupWarning}" Visibility="{Binding BackupWarningVisibility}" Background="#FFF4CE" Padding="10" Margin="0,8,0,0" TextWrapping="Wrap"/>
-        <ContentControl Content="{Binding Current}" Margin="0,12,0,0"/>
+        <Border DockPanel.Dock="Top" Background="{StaticResource DarkBrush}" CornerRadius="14" Padding="14,8">
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource WarningButton}" Content="Выйти" Command="{Binding LogoutCommand}" Margin="12,0,0,0" Padding="16,8"/>
+            <TextBlock DockPanel.Dock="Left" Text="{Binding Greeting}" Foreground="White" FontWeight="Bold" VerticalAlignment="Center" Margin="4,0,22,0"/>
+            <StackPanel Orientation="Horizontal">
+            <StackPanel Margin="0,0,4,0">
+              <Button Style="{StaticResource NavButton}" Content="Касса" Command="{Binding ShowSaleCommand}"/>
+              <Border Height="3" CornerRadius="2" Background="{StaticResource AccentBrush}" Margin="12,0" Visibility="{Binding SaleMark}"/>
+            </StackPanel>
+            <StackPanel Margin="0,0,4,0">
+              <Button Style="{StaticResource NavButton}" Content="Смена" Command="{Binding ShowShiftCommand}"/>
+              <Border Height="3" CornerRadius="2" Background="{StaticResource AccentBrush}" Margin="12,0" Visibility="{Binding ShiftMark}"/>
+            </StackPanel>
+            <StackPanel Margin="0,0,4,0">
+              <Button Style="{StaticResource NavButton}" Content="Продажи" Command="{Binding ShowSalesCommand}"/>
+              <Border Height="3" CornerRadius="2" Background="{StaticResource AccentBrush}" Margin="12,0" Visibility="{Binding SalesMark}"/>
+            </StackPanel>
+            <StackPanel Margin="0,0,4,0" Visibility="{Binding AnalyticsVisibility}">
+              <Button Style="{StaticResource NavButton}" Content="Аналитика" Command="{Binding ShowAnalyticsCommand}"/>
+              <Border Height="3" CornerRadius="2" Background="{StaticResource AccentBrush}" Margin="12,0" Visibility="{Binding AnalyticsMark}"/>
+            </StackPanel>
+            <StackPanel Margin="0,0,4,0">
+              <Button Style="{StaticResource NavButton}" Content="Каталог" Command="{Binding ShowCatalogCommand}"/>
+              <Border Height="3" CornerRadius="2" Background="{StaticResource AccentBrush}" Margin="12,0" Visibility="{Binding CatalogMark}"/>
+            </StackPanel>
+            <StackPanel Margin="0,0,4,0" Visibility="{Binding UsersVisibility}">
+              <Button Style="{StaticResource NavButton}" Content="Сотрудники" Command="{Binding ShowUsersCommand}"/>
+              <Border Height="3" CornerRadius="2" Background="{StaticResource AccentBrush}" Margin="12,0" Visibility="{Binding UsersMark}"/>
+            </StackPanel>
+            <StackPanel Margin="0,0,4,0" Visibility="{Binding BackupVisibility}">
+              <Button Style="{StaticResource NavButton}" Content="Резервные копии" Command="{Binding ShowBackupCommand}"/>
+              <Border Height="3" CornerRadius="2" Background="{StaticResource AccentBrush}" Margin="12,0" Visibility="{Binding BackupMark}"/>
+            </StackPanel>
+            </StackPanel>
+          </DockPanel>
+        </Border>
+        <Border DockPanel.Dock="Top" Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="0,10,0,0" Visibility="{Binding BackupWarningVisibility}">
+          <TextBlock Text="{Binding BackupWarning}" TextWrapping="Wrap" Foreground="#92400E" FontSize="14"/>
+        </Border>
+        <Border Style="{StaticResource Card}" Margin="0,12,0,0" Padding="16">
+          <ContentControl Content="{Binding Current}"/>
+        </Border>
       </DockPanel>
     </DataTemplate>
 
     <DataTemplate DataType="{x:Type vm:SaleViewModel}">
       <Grid>
-        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="400"/></Grid.ColumnDefinitions>
-        <DockPanel Grid.Column="0" Margin="0,0,16,0">
-          <TextBlock DockPanel.Dock="Top" Visibility="{Binding NoShiftVisibility}" Background="#FFF4CE" Padding="10" Margin="0,0,0,8" TextWrapping="Wrap"
-                     Text="Смена не открыта. Откройте смену в разделе «Смена», чтобы оформлять продажи."/>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="430"/></Grid.ColumnDefinitions>
+        <DockPanel Grid.Column="0" Margin="0,0,14,0">
+          <Border DockPanel.Dock="Top" Visibility="{Binding NoShiftVisibility}" Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,10">
+            <TextBlock TextWrapping="Wrap" Foreground="#92400E" Text="Смена не открыта. Откройте смену в разделе «Смена», чтобы оформлять продажи."/>
+          </Border>
           <StackPanel DockPanel.Dock="Top" Orientation="Horizontal">
-            <TextBox Width="280" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Название, артикул или штрихкод"/>
-            <ComboBox Width="200" Margin="8,4,0,12" FontSize="16" ItemsSource="{Binding Categories}" DisplayMemberPath="Name" SelectedItem="{Binding FilterCategory}"/>
-            <Button Content="Сбросить" Command="{Binding ClearFilterCommand}" Margin="8,4,0,12"/>
+            <TextBox Width="300" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Поиск по названию, артикулу или штрихкоду"/>
+            <ComboBox Width="200" Margin="8,4,0,12" ItemsSource="{Binding Categories}" DisplayMemberPath="Name" SelectedItem="{Binding FilterCategory}" ToolTip="Категория"/>
+            <Button Style="{StaticResource OutlineButton}" Content="Сбросить" Command="{Binding ClearFilterCommand}" Margin="8,4,0,12" Padding="14,7"/>
           </StackPanel>
-          <ListBox ItemsSource="{Binding Cards}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" BorderThickness="0">
+          <ListBox ItemsSource="{Binding Cards}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" BorderThickness="0" Background="Transparent">
             <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
-            <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="Focusable" Value="False"/></Style></ListBox.ItemContainerStyle>
-            <ListBox.ItemTemplate><DataTemplate>
-              <Border BorderBrush="#DDD" BorderThickness="1" CornerRadius="4" Width="170" Margin="4" Padding="8">
+            <ListBox.ItemContainerStyle>
+              <Style TargetType="ListBoxItem">
+                <Setter Property="Focusable" Value="False"/><Setter Property="Padding" Value="0"/>
+                <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter/></ControlTemplate></Setter.Value></Setter>
+              </Style>
+            </ListBox.ItemContainerStyle>
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Button Style="{StaticResource CardButton}" Command="{Binding AddCommand}" Width="178" ToolTip="Нажмите, чтобы добавить в продажу">
+                  <StackPanel>
+                    <Image Source="{Binding Thumb}" Height="86" Stretch="Uniform"/>
+                    <TextBlock Text="{Binding Name}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Height="42" Margin="0,8,0,0" FontSize="15" Foreground="{StaticResource TextBrush}"/>
+                    <Border Background="#DBEAFE" CornerRadius="8" Padding="8,3" HorizontalAlignment="Left" Margin="0,4,0,0">
+                      <TextBlock Text="{Binding PriceText}" FontWeight="Bold" Foreground="{StaticResource PrimaryBrush}"/>
+                    </Border>
+                  </StackPanel>
+                </Button>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+
+        <Border Grid.Column="1" Background="#F9FAFB" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" CornerRadius="16" Padding="14">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Bottom">
+              <TextBlock Text="Способ оплаты" FontWeight="SemiBold" Margin="0,10,0,6"/>
+              <UniformGrid Columns="3">
+                <RadioButton GroupName="pay" Style="{StaticResource PayCash}" Content="Наличные" IsChecked="{Binding PayCash, Mode=TwoWay}"/>
+                <RadioButton GroupName="pay" Style="{StaticResource PayKaspi}" Content="Kaspi перевод" IsChecked="{Binding PayKaspi, Mode=TwoWay}"/>
+                <RadioButton GroupName="pay" Style="{StaticResource PayQr}" Content="QR-код" IsChecked="{Binding PayQr, Mode=TwoWay}"/>
+              </UniformGrid>
+
+              <TextBlock Text="Скидка" FontWeight="SemiBold" Margin="0,12,0,6"/>
+              <UniformGrid Columns="5">
+                <Button Style="{StaticResource DiscountChip}" Content="5 %" Command="{Binding SetDiscountCommand}" CommandParameter="5"/>
+                <Button Style="{StaticResource DiscountChip}" Content="10 %" Command="{Binding SetDiscountCommand}" CommandParameter="10"/>
+                <Button Style="{StaticResource DiscountChip}" Content="15 %" Command="{Binding SetDiscountCommand}" CommandParameter="15"/>
+                <Button Style="{StaticResource DiscountChip}" Content="20 %" Command="{Binding SetDiscountCommand}" CommandParameter="20"/>
+                <Button Style="{StaticResource OutlineDangerButton}" Content="Нет" Command="{Binding SetDiscountCommand}" CommandParameter="" Padding="0,7" Margin="0" ToolTip="Убрать скидку"/>
+              </UniformGrid>
+              <DockPanel Margin="0,8,0,0">
+                <TextBlock DockPanel.Dock="Right" Text="%" VerticalAlignment="Center" Margin="6,0,0,0" FontWeight="Bold"/>
+                <TextBox DockPanel.Dock="Right" Width="90" Margin="0" TextAlignment="Right" ToolTip="Свой процент, например 7,5" Text="{Binding DiscountText, UpdateSourceTrigger=PropertyChanged}"/>
+                <TextBlock Text="Другой процент:" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"/>
+              </DockPanel>
+              <TextBlock Style="{StaticResource Err}" Text="{Binding DiscountError}" FontSize="13" Margin="0,4,0,0"/>
+
+              <Border Background="White" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" CornerRadius="12" Padding="12,8" Margin="0,12,0,0">
                 <StackPanel>
-                  <Image Source="{Binding Thumb}" Height="90" Stretch="Uniform"/>
-                  <TextBlock Text="{Binding Name}" TextWrapping="Wrap" Height="44" Margin="0,6,0,0"/>
-                  <TextBlock Text="{Binding PriceText}" FontWeight="Bold"/>
-                  <Button Content="Добавить" Command="{Binding AddCommand}" Margin="0,6,0,0"/>
+                  <DockPanel><TextBlock DockPanel.Dock="Right" Text="{Binding SubtotalText}"/><TextBlock Text="Сумма" Foreground="{StaticResource MutedBrush}"/></DockPanel>
+                  <DockPanel><TextBlock DockPanel.Dock="Right" Text="{Binding DiscountAmountText}" Foreground="{StaticResource DangerBrush}" FontWeight="Bold"/><TextBlock Text="{Binding DiscountLabel}" Foreground="{StaticResource MutedBrush}"/></DockPanel>
+                  <TextBlock Text="Итого к оплате" Foreground="{StaticResource MutedBrush}" Margin="0,6,0,0"/>
+                  <TextBlock Text="{Binding TotalText}" FontSize="36" FontWeight="Bold" Foreground="{StaticResource SuccessBrush}"/>
+                  <TextBlock Text="{Binding SummaryText}" Style="{StaticResource Hint}"/>
                 </StackPanel>
               </Border>
-            </DataTemplate></ListBox.ItemTemplate>
-          </ListBox>
-        </DockPanel>
-        <DockPanel Grid.Column="1" Background="#F7F7F7">
-          <StackPanel DockPanel.Dock="Bottom" Margin="12">
-            <TextBlock Text="{Binding SummaryText}" Foreground="Gray"/>
-            <DockPanel Margin="0,6,0,0">
-              <TextBox DockPanel.Dock="Right" Width="80" Margin="8,0,0,0" TextAlignment="Right" ToolTip="Скидка на всю продажу в процентах, например 10 или 7,5"
-                       Text="{Binding DiscountText, UpdateSourceTrigger=PropertyChanged}"/>
-              <TextBlock Text="Скидка, %" VerticalAlignment="Center"/>
-            </DockPanel>
-            <TextBlock Style="{StaticResource Err}" Text="{Binding DiscountError}" FontSize="13"/>
-            <DockPanel Margin="0,6,0,0"><TextBlock DockPanel.Dock="Right" Text="{Binding SubtotalText}"/><TextBlock Text="Сумма" Foreground="Gray"/></DockPanel>
-            <DockPanel><TextBlock DockPanel.Dock="Right" Text="{Binding DiscountAmountText}" Foreground="#B00020"/><TextBlock Text="{Binding DiscountLabel}" Foreground="Gray"/></DockPanel>
-            <TextBlock Text="Итого к оплате" Foreground="Gray" Margin="0,6,0,0"/>
-            <TextBlock Text="{Binding TotalText}" FontSize="34" FontWeight="Bold" Foreground="#1B5E20" Margin="0,0,0,8"/>
-            <ComboBox ItemsSource="{Binding Payments}" DisplayMemberPath="Title" SelectedItem="{Binding Payment}" FontSize="16" Margin="0,0,0,8"/>
-            <TextBlock Style="{StaticResource Err}" Text="{Binding Error}"/>
-            <TextBlock Text="{Binding LastSale}" Foreground="#1B5E20" TextWrapping="Wrap"/>
-            <Button Content="Завершить продажу" Command="{Binding CompleteCommand}" FontSize="20" Padding="16,14"/>
-          </StackPanel>
-          <TextBlock DockPanel.Dock="Top" Text="Текущая продажа" FontWeight="Bold" Margin="12,12,12,4"/>
-          <ListBox ItemsSource="{Binding Lines}" HorizontalContentAlignment="Stretch" BorderThickness="0" Background="Transparent">
-            <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="Focusable" Value="False"/></Style></ListBox.ItemContainerStyle>
-            <ListBox.ItemTemplate><DataTemplate>
-              <StackPanel Margin="4,6">
-                <TextBlock Text="{Binding Name}" TextWrapping="Wrap" FontWeight="SemiBold"/>
-                <DockPanel>
-                  <Button DockPanel.Dock="Right" Content="✕" Command="{Binding RemoveCommand}" Padding="10,4" Margin="4,0,0,0"/>
-                  <TextBlock DockPanel.Dock="Right" Text="{Binding TotalText}" FontWeight="Bold" VerticalAlignment="Center" Margin="8,0"/>
-                  <Button Content="−" Command="{Binding MinusCommand}" Padding="12,4" Margin="0,0,4,0"/>
-                  <TextBox Width="56" Text="{Binding Quantity, UpdateSourceTrigger=LostFocus}" TextAlignment="Center" Margin="0" VerticalAlignment="Center"/>
-                  <Button Content="+" Command="{Binding PlusCommand}" Padding="12,4" Margin="4,0,0,0"/>
-                  <TextBlock Text="{Binding UnitText}" Foreground="Gray" VerticalAlignment="Center" Margin="8,0"/>
-                </DockPanel>
-              </StackPanel>
-            </DataTemplate></ListBox.ItemTemplate>
-          </ListBox>
-        </DockPanel>
+              <TextBlock Style="{StaticResource Err}" Text="{Binding Error}" Margin="0,8,0,0"/>
+              <TextBlock Text="{Binding LastSale}" Foreground="{StaticResource SuccessBrush}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,6,0,0"/>
+              <Button Style="{StaticResource DangerButton}" Content="Завершить продажу" Command="{Binding CompleteCommand}" FontSize="22" FontWeight="Bold" Padding="16,16" Margin="0,10,0,0"/>
+            </StackPanel>
+
+            <TextBlock DockPanel.Dock="Top" Text="Текущая продажа" FontWeight="Bold" FontSize="18" Margin="2,0,0,6"/>
+            <TextBlock DockPanel.Dock="Top" Visibility="{Binding CartEmptyVisibility}" Style="{StaticResource Hint}" FontSize="15" Margin="2,4,2,0"
+                       Text="Корзина пуста. Нажмите на товар слева, чтобы добавить его."/>
+            <ListBox ItemsSource="{Binding Lines}" HorizontalContentAlignment="Stretch" BorderThickness="0" Background="Transparent">
+              <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="Focusable" Value="False"/></Style></ListBox.ItemContainerStyle>
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <Border Background="White" BorderBrush="{StaticResource BorderBrushSoft}" BorderThickness="1" CornerRadius="10" Padding="10,8" Margin="0,3">
+                    <StackPanel>
+                      <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource GhostDangerButton}" Content="✕" Command="{Binding RemoveCommand}" ToolTip="Убрать из продажи"/>
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding TotalText}" FontWeight="Bold" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding Name}" TextWrapping="Wrap" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                      </DockPanel>
+                      <DockPanel Margin="0,6,0,0">
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding UnitText}" Foreground="{StaticResource MutedBrush}" FontSize="13" VerticalAlignment="Center"/>
+                        <StackPanel Orientation="Horizontal">
+                          <Button Style="{StaticResource QtyButton}" Content="−" Command="{Binding MinusCommand}"/>
+                          <TextBox Width="58" Text="{Binding Quantity, UpdateSourceTrigger=LostFocus}" TextAlignment="Center" Margin="6,0" VerticalAlignment="Center" FontWeight="Bold"/>
+                          <Button Style="{StaticResource QtyButton}" Content="+" Command="{Binding PlusCommand}"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </DockPanel>
+        </Border>
       </Grid>
     </DataTemplate>
 
@@ -123,16 +375,16 @@
         <TextBox Text="{Binding Amount, UpdateSourceTrigger=PropertyChanged}"/>
         <TextBlock Style="{StaticResource Err}" Text="{Binding Error}"/>
         <TextBlock Text="{Binding Result}" TextWrapping="Wrap" Margin="0,4,0,8"/>
-        <Button Content="Открыть смену" Command="{Binding OpenCommand}" Visibility="{Binding OpenVisibility}"/>
-        <Button Content="Закрыть смену" Command="{Binding CloseCommand}" Visibility="{Binding CloseVisibility}"/>
+        <Button Style="{StaticResource SuccessButton}" Content="Открыть смену" Command="{Binding OpenCommand}" Visibility="{Binding OpenVisibility}"/>
+        <Button Style="{StaticResource DangerButton}" Content="Закрыть смену" Command="{Binding CloseCommand}" Visibility="{Binding CloseVisibility}"/>
 
         <StackPanel Visibility="{Binding CloseVisibility}" Margin="0,16,0,0">
           <TextBlock Text="Внесение и изъятие наличных" FontWeight="Bold" Margin="0,0,0,4"/>
           <TextBlock Text="Сумма, ₸"/><TextBox Text="{Binding MoveAmount, UpdateSourceTrigger=PropertyChanged}"/>
           <TextBlock Text="Основание"/><TextBox Text="{Binding MoveReason, UpdateSourceTrigger=PropertyChanged}"/>
           <StackPanel Orientation="Horizontal">
-            <Button Content="Внести" Command="{Binding CashInCommand}"/>
-            <Button Content="Изъять" Command="{Binding CashOutCommand}"/>
+            <Button Style="{StaticResource SuccessButton}" Content="Внести" Command="{Binding CashInCommand}"/>
+            <Button Style="{StaticResource WarningButton}" Content="Изъять" Command="{Binding CashOutCommand}"/>
           </StackPanel>
           <ItemsControl ItemsSource="{Binding Movements}" Margin="0,8,0,0"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" FontSize="14" TextWrapping="Wrap"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
         </StackPanel>
@@ -155,12 +407,12 @@
 
           <TextBlock Text="Внешняя папка (флешка, внешний диск)" FontWeight="SemiBold"/>
           <DockPanel>
-            <Button DockPanel.Dock="Right" Content="Выбрать…" Command="{Binding PickFolderCommand}" Margin="8,4,0,12"/>
+            <Button Style="{StaticResource PrimaryButton}" DockPanel.Dock="Right" Content="Выбрать…" Command="{Binding PickFolderCommand}" Margin="8,4,0,12"/>
             <TextBox Text="{Binding ExternalFolder, UpdateSourceTrigger=PropertyChanged}"/>
           </DockPanel>
           <TextBlock Text="Максимальный размер фото, МБ"/>
           <TextBox Width="100" HorizontalAlignment="Left" Text="{Binding MaxImageMb, UpdateSourceTrigger=PropertyChanged}"/>
-          <Button Content="Сохранить настройки" Command="{Binding SaveSettingsCommand}" HorizontalAlignment="Left"/>
+          <Button Style="{StaticResource SuccessButton}" Content="Сохранить настройки" Command="{Binding SaveSettingsCommand}" HorizontalAlignment="Left"/>
 
           <TextBlock Text="Касса и филиал" FontWeight="Bold" FontSize="18" Margin="0,16,0,2"/>
           <TextBlock Text="Заполняйте, только если планируется объединять данные нескольких касс или филиалов. Код должен быть уникальным для каждой кассы (до 6 латинских букв и цифр). Если не нужен, оставьте пустым." TextWrapping="Wrap" Foreground="Gray" FontSize="14" Margin="0,0,0,8"/>
@@ -170,15 +422,15 @@
           <TextBox Width="140" HorizontalAlignment="Left" CharacterCasing="Upper" MaxLength="6" Text="{Binding TerminalCode, UpdateSourceTrigger=PropertyChanged}"/>
           <TextBlock Text="{Binding DatabaseIdText}" Foreground="Gray" FontSize="13" Margin="0,0,0,4"/>
           <TextBlock Text="Не копируйте файл базы на другой компьютер: у двух касс будет один идентификатор. Для нового филиала устанавливайте программу заново." TextWrapping="Wrap" Foreground="#B00020" FontSize="13"/>
-          <Button Content="Сохранить филиал и код" Command="{Binding SaveIdentityCommand}" HorizontalAlignment="Left" Margin="0,6,0,0"/>
+          <Button Style="{StaticResource SuccessButton}" Content="Сохранить филиал и код" Command="{Binding SaveIdentityCommand}" HorizontalAlignment="Left" Margin="0,6,0,0"/>
 
           <TextBlock Style="{StaticResource Err}" Text="{Binding Error}" Margin="0,8,0,0"/>
           <TextBlock Text="{Binding Message}" Foreground="#1B5E20" TextWrapping="Wrap" Margin="0,4,0,0"/>
 
           <StackPanel Orientation="Horizontal" Margin="0,12,0,8">
-            <Button Content="Создать копию сейчас" Command="{Binding CreateCommand}"/>
-            <Button Content="Восстановить выбранную" Command="{Binding RestoreSelectedCommand}"/>
-            <Button Content="Восстановить из файла…" Command="{Binding RestoreFileCommand}"/>
+            <Button Style="{StaticResource SuccessButton}" Content="Создать копию сейчас" Command="{Binding CreateCommand}"/>
+            <Button Style="{StaticResource WarningButton}" Content="Восстановить выбранную" Command="{Binding RestoreSelectedCommand}"/>
+            <Button Style="{StaticResource WarningButton}" Content="Восстановить из файла…" Command="{Binding RestoreFileCommand}"/>
           </StackPanel>
           <DataGrid ItemsSource="{Binding Backups}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" HeadersVisibility="Column" MaxHeight="320" FontSize="14">
             <DataGrid.Columns>
@@ -200,7 +452,7 @@
             <DatePicker SelectedDate="{Binding To}" FontSize="16"/>
           </StackPanel>
           <ComboBox Width="220" FontSize="16" Margin="0,0,8,8" ItemsSource="{Binding Metrics}" SelectedItem="{Binding SelectedMetric}" ToolTip="Что показывать на графиках"/>
-          <Button Content="Обновить" Command="{Binding RefreshCommand}" Margin="0,0,0,8"/>
+          <Button Style="{StaticResource PrimaryButton}" Content="Обновить" Command="{Binding RefreshCommand}" Margin="0,0,0,8"/>
         </WrapPanel>
         <TextBlock DockPanel.Dock="Top" Style="{StaticResource Err}" Text="{Binding Error}"/>
         <TabControl FontSize="15">
@@ -299,7 +551,7 @@
             <ComboBox Width="170" FontSize="16" Margin="0,0,8,8" ItemsSource="{Binding Cashiers}" DisplayMemberPath="Name" SelectedItem="{Binding CashierFilter}" Visibility="{Binding OwnerVisibility}" ToolTip="Кассир"/>
             <ComboBox Width="170" FontSize="16" Margin="0,0,8,8" ItemsSource="{Binding Categories}" DisplayMemberPath="Name" SelectedItem="{Binding CategoryFilter}" ToolTip="Категория"/>
             <ComboBox Width="200" FontSize="16" Margin="0,0,8,8" ItemsSource="{Binding Items}" DisplayMemberPath="Name" SelectedItem="{Binding ItemFilter}" ToolTip="Товар"/>
-            <Button Content="Сбросить фильтры" Command="{Binding ResetCommand}" Margin="0,0,0,8"/>
+            <Button Style="{StaticResource OutlineButton}" Content="Сбросить фильтры" Command="{Binding ResetCommand}" Margin="0,0,0,8"/>
           </WrapPanel>
           <TextBlock DockPanel.Dock="Top" Text="{Binding SummaryText}" FontWeight="Bold" Margin="0,0,0,4"/>
           <TextBlock DockPanel.Dock="Top" Style="{StaticResource Err}" Text="{Binding Error}"/>
@@ -344,8 +596,8 @@
               <TextBlock Text="Причина возврата"/>
               <TextBox Text="{Binding Reason, UpdateSourceTrigger=PropertyChanged}"/>
               <TextBlock Text="{Binding Info}" Foreground="#1B5E20" TextWrapping="Wrap"/>
-              <Button Content="Оформить возврат" Command="{Binding RefundCommand}"/>
-              <Button Content="Вернуть всё" Command="{Binding RefundAllCommand}"/>
+              <Button Style="{StaticResource WarningButton}" Content="Оформить возврат" Command="{Binding RefundCommand}"/>
+              <Button Style="{StaticResource DangerButton}" Content="Вернуть всё" Command="{Binding RefundAllCommand}"/>
             </StackPanel>
           </StackPanel>
         </ScrollViewer>
@@ -373,8 +625,8 @@
         <ScrollViewer Grid.Column="1" Visibility="{Binding EditorVisibility}">
           <StackPanel>
             <TextBlock Text="{Binding EditorTitle}" FontSize="20" FontWeight="Bold" TextWrapping="Wrap" Margin="0,0,0,8"/>
-            <Button Content="Отмена / новая позиция" Command="{Binding NewCommand}"/>
-            <Button Content="Новая категория" Command="{Binding NewCategoryCommand}"/>
+            <Button Style="{StaticResource OutlineButton}" Content="Отмена / новая позиция" Command="{Binding NewCommand}"/>
+            <Button Style="{StaticResource PrimaryButton}" Content="Новая категория" Command="{Binding NewCategoryCommand}"/>
             <TextBlock Text="Тип"/><ComboBox FontSize="16" Margin="0,4,0,12" ItemsSource="{Binding Types}" SelectedItem="{Binding EditType}"/>
             <TextBlock Text="Категория"/><ComboBox FontSize="16" Margin="0,4,0,12" ItemsSource="{Binding Categories}" DisplayMemberPath="Name" SelectedItem="{Binding EditCategory}"/>
             <TextBlock Text="Название"/><TextBox Text="{Binding EditName}"/>
@@ -384,9 +636,9 @@
             <TextBlock Text="Штрихкод"/><TextBox Text="{Binding EditBarcode}"/>
             <TextBlock Text="Описание"/><TextBox Text="{Binding EditDescription}" AcceptsReturn="True" Height="60"/>
             <CheckBox Content="Активна" IsChecked="{Binding EditActive}" FontSize="16" Margin="0,0,0,8"/>
-            <Button Content="Выбрать фото…" Command="{Binding PickImageCommand}"/>
+            <Button Style="{StaticResource OutlineButton}" Content="Выбрать фото…" Command="{Binding PickImageCommand}"/>
             <TextBlock Style="{StaticResource Err}" Text="{Binding Error}"/>
-            <Button Content="{Binding SaveText}" Command="{Binding SaveCommand}"/>
+            <Button Style="{StaticResource SuccessButton}" Content="{Binding SaveText}" Command="{Binding SaveCommand}"/>
           </StackPanel>
         </ScrollViewer>
       </Grid>
@@ -404,8 +656,8 @@
           <TextBlock Text="Логин"/><TextBox Text="{Binding Login}"/>
           <TextBlock Text="Пароль / PIN"/><PasswordBox FontSize="16" Padding="8" Margin="0,4,0,12" PasswordChanged="OnPasswordChanged"/>
           <TextBlock Style="{StaticResource Err}" Text="{Binding Error}"/>
-          <Button Content="Добавить кассира" Command="{Binding AddCommand}"/>
-          <Button Content="Включить / отключить выбранного" Command="{Binding ToggleCommand}"/>
+          <Button Style="{StaticResource SuccessButton}" Content="Добавить кассира" Command="{Binding AddCommand}"/>
+          <Button Style="{StaticResource WarningButton}" Content="Включить / отключить выбранного" Command="{Binding ToggleCommand}"/>
         </StackPanel>
       </Grid>
     </DataTemplate>

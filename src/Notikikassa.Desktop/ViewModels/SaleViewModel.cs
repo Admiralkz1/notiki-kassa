@@ -56,13 +56,23 @@ namespace Notikikassa.Desktop.ViewModels
         public ObservableCollection<ItemCardViewModel> Cards { get; } = new ObservableCollection<ItemCardViewModel>();
         public ObservableCollection<Category> Categories { get; } = new ObservableCollection<Category>();
         public ObservableCollection<CartLineViewModel> Lines { get; } = new ObservableCollection<CartLineViewModel>();
+        /// <summary>Только три способа: наличные, Kaspi перевод, QR-код (остальные убраны). По умолчанию — наличные.</summary>
         public PaymentOption[] Payments { get; } =
         {
-            new PaymentOption { Method = PaymentMethod.Cash, Title = "Наличные" },
-            new PaymentOption { Method = PaymentMethod.Card, Title = "Банковская карта / терминал" },
-            new PaymentOption { Method = PaymentMethod.Transfer, Title = "Банковский перевод" },
-            new PaymentOption { Method = PaymentMethod.Other, Title = "Другое" }
+            new PaymentOption { Method = PaymentMethod.Cash, Title = PaymentMethods.Title(PaymentMethod.Cash) },
+            new PaymentOption { Method = PaymentMethod.KaspiTransfer, Title = PaymentMethods.Title(PaymentMethod.KaspiTransfer) },
+            new PaymentOption { Method = PaymentMethod.Qr, Title = PaymentMethods.Title(PaymentMethod.Qr) }
         };
+
+        public bool PayCash { get => _payment.Method == PaymentMethod.Cash; set { if (value) SelectPayment(PaymentMethod.Cash); } }
+        public bool PayKaspi { get => _payment.Method == PaymentMethod.KaspiTransfer; set { if (value) SelectPayment(PaymentMethod.KaspiTransfer); } }
+        public bool PayQr { get => _payment.Method == PaymentMethod.Qr; set { if (value) SelectPayment(PaymentMethod.Qr); } }
+
+        private void SelectPayment(PaymentMethod m)
+        {
+            Payment = Payments.First(p => p.Method == m);
+            foreach (var n in new[] { "PayCash", "PayKaspi", "PayQr" }) Raise(n);
+        }
 
         public string SearchText { get => _search; set { if (Set(ref _search, value)) ReloadCards(); } }
         public Category FilterCategory { get => _filter; set { if (Set(ref _filter, value)) ReloadCards(); } }
@@ -93,11 +103,14 @@ namespace Notikikassa.Desktop.ViewModels
 
         private void NotifyTotals()
         {
-            foreach (var p in new[] { "TotalText", "SubtotalText", "SummaryText", "HasDiscount", "DiscountLabel", "DiscountAmountText" }) Raise(p);
+            foreach (var p in new[] { "TotalText", "SubtotalText", "SummaryText", "HasDiscount", "DiscountLabel", "DiscountAmountText", "CartEmptyVisibility" }) Raise(p);
         }
         public string SummaryText => $"Позиций: {_cart.LineCount}, единиц: {_cart.UnitCount}";
 
         public RelayCommand CompleteCommand { get; }
+        /// <summary>Быстрые кнопки скидки (5/10/15/20 % и «Нет»): параметр — процент или пустая строка.</summary>
+        public ParamCommand SetDiscountCommand { get; }
+        public Visibility CartEmptyVisibility => _cart.IsEmpty ? Visibility.Visible : Visibility.Collapsed;
         public RelayCommand ClearFilterCommand { get; }
 
         public SaleViewModel(AppServices ctx, User user)
@@ -105,6 +118,7 @@ namespace Notikikassa.Desktop.ViewModels
             _ctx = ctx; _user = user; _payment = Payments[0];
             // Кнопка недоступна при пустой корзине, без смены и пока идёт сохранение — защита от двойного оформления.
             CompleteCommand = new RelayCommand(Complete, () => !_busy && HasShift && !_cart.IsEmpty && DiscountError == null);
+            SetDiscountCommand = new ParamCommand(p => DiscountText = (string)p ?? "");
             ClearFilterCommand = new RelayCommand(() => { FilterCategory = null; SearchText = ""; });
             foreach (var c in _ctx.Catalog.ListCategories(_user)) Categories.Add(c);
             HasShift = _ctx.Shifts.GetOpen(_user) != null;

@@ -63,6 +63,8 @@ namespace Notikikassa.Data
             switch (s)
             {
                 case "cash": return PaymentMethod.Cash;
+                case "kaspi": return PaymentMethod.KaspiTransfer;
+                case "qr": return PaymentMethod.Qr;
                 case "card": return PaymentMethod.Card;
                 case "transfer": return PaymentMethod.Transfer;
                 default: return PaymentMethod.Other;
@@ -74,6 +76,8 @@ namespace Notikikassa.Data
             switch (m)
             {
                 case PaymentMethod.Cash: return "cash";
+                case PaymentMethod.KaspiTransfer: return "kaspi";
+                case PaymentMethod.Qr: return "qr";
                 case PaymentMethod.Card: return "card";
                 case PaymentMethod.Transfer: return "transfer";
                 default: return "other";

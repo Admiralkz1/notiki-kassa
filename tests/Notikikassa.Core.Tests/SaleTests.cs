@@ -94,13 +94,13 @@ namespace Notikikassa.Core.Tests
             var item = Item("Мышь", 5000, 3500);
             var shift = Shifts().Open(_cashier, Money.FromTenge(10000));
             var cart = CartOf(item, 3);
-            var sale = Sales().Complete(_cashier, cart, PaymentMethod.Card);
+            var sale = Sales().Complete(_cashier, cart, PaymentMethod.KaspiTransfer);
 
             Assert.Equal(Money.FromTenge(15000), sale.Total);
             Assert.Equal(sale.Total, sale.Subtotal);
             Assert.Equal(_cashier.Id, sale.CashierId);
             Assert.Equal(shift.Id, sale.ShiftId);
-            Assert.Equal(PaymentMethod.Card, sale.PaymentMethod);
+            Assert.Equal(PaymentMethod.KaspiTransfer, sale.PaymentMethod);
             Assert.Equal("NC-20261116-0001", sale.SaleNumber);
             var line = sale.Items.Single();
             Assert.Equal(Money.FromTenge(3500), line.UnitCost);
@@ -139,7 +139,7 @@ namespace Notikikassa.Core.Tests
             Shifts().Open(_cashier, Money.FromTenge(10000));
             Assert.Throws<ValidationException>(() => Shifts().Open(_cashier, Money.Zero));
             Sales().Complete(_cashier, CartOf(item, 3), PaymentMethod.Cash);       // +15 000 нал.
-            Sales().Complete(_cashier, CartOf(item, 2), PaymentMethod.Card);       // карта — не наличные
+            Sales().Complete(_cashier, CartOf(item, 2), PaymentMethod.KaspiTransfer);       // карта — не наличные
             var closed = Shifts().Close(_cashier, Money.FromTenge(24000));
             Assert.Equal(Money.FromTenge(25000), closed.ExpectedClosingAmount);
             Assert.Equal(Money.FromTenge(-1000), closed.Difference);
@@ -162,7 +162,7 @@ namespace Notikikassa.Core.Tests
         {
             var item = Item("Мышь", 5000);
             Shifts().Open(_owner, Money.Zero);
-            Assert.Equal(Money.FromTenge(5000), Sales().Complete(_owner, CartOf(item, 1), PaymentMethod.Transfer).Total);
+            Assert.Equal(Money.FromTenge(5000), Sales().Complete(_owner, CartOf(item, 1), PaymentMethod.Qr).Total);
         }
     }
 }

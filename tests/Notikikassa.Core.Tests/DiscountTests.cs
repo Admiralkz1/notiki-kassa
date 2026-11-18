@@ -134,7 +134,7 @@ namespace Notikikassa.Core.Tests
         [Fact]
         public void Owner_can_also_apply_discount()
         {
-            var sale = Sales().Complete(_owner, CartOf(1, 0, 750), PaymentMethod.Card);   // 7,5 % от 5 000 = 375
+            var sale = Sales().Complete(_owner, CartOf(1, 0, 750), PaymentMethod.KaspiTransfer);   // 7,5 % от 5 000 = 375
             Assert.Equal(Money.FromTenge(375), sale.Discount);
             Assert.Equal(Money.FromTenge(4625), sale.Total);
         }
@@ -177,7 +177,7 @@ namespace Notikikassa.Core.Tests
         [Fact]
         public void Refund_returns_what_was_actually_paid()
         {
-            var sale = Sales().Complete(_cashier, CartOf(3, 0, 1000), PaymentMethod.Card);   // 13 500 за 3 шт. = 4 500 за штуку
+            var sale = Sales().Complete(_cashier, CartOf(3, 0, 1000), PaymentMethod.KaspiTransfer);   // 13 500 за 3 шт. = 4 500 за штуку
             var item = sale.Items[0].Id;
             var r1 = Refunds().Refund(_owner, sale.Id, new[] { new RefundLineRequest { SaleItemId = item, Quantity = 1 } }, "брак");
             Assert.Equal(Money.FromTenge(4500), r1.Amount);                                  // не 5 000
@@ -190,7 +190,7 @@ namespace Notikikassa.Core.Tests
         [Fact]
         public void Refund_with_awkward_rounding_never_exceeds_paid_total()
         {
-            var sale = Sales().Complete(_cashier, CartOf(3, 0, 3333), PaymentMethod.Card);   // 15 000 − 33,33 % = 10 000,50
+            var sale = Sales().Complete(_cashier, CartOf(3, 0, 3333), PaymentMethod.KaspiTransfer);   // 15 000 − 33,33 % = 10 000,50
             var id = sale.Items[0].Id; var sum = Money.Zero;
             for (var i = 0; i < 3; i++)
                 sum = sum + Refunds().Refund(_owner, sale.Id, new[] { new RefundLineRequest { SaleItemId = id, Quantity = 1 } }, "по штуке").Amount;

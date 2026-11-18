@@ -3,7 +3,30 @@ using System.Collections.Generic;
 
 namespace Notikikassa.Core.Domain
 {
-    public enum PaymentMethod { Cash, Card, Transfer, Other }
+    /// <summary>
+    /// Способы оплаты. Выбираются только Cash, KaspiTransfer и Qr. Card, Transfer и Other остались для чтения старых продаж и возвратов.
+    /// </summary>
+    public enum PaymentMethod { Cash, Card, Transfer, Other, KaspiTransfer, Qr }
+
+    public static class PaymentMethods
+    {
+        public static readonly PaymentMethod[] Selectable = { PaymentMethod.Cash, PaymentMethod.KaspiTransfer, PaymentMethod.Qr };
+
+        public static bool IsSelectable(PaymentMethod m) => Array.IndexOf(Selectable, m) >= 0;
+
+        public static string Title(PaymentMethod m)
+        {
+            switch (m)
+            {
+                case PaymentMethod.Cash: return "Наличные";
+                case PaymentMethod.KaspiTransfer: return "Kaspi перевод";
+                case PaymentMethod.Qr: return "QR-код";
+                case PaymentMethod.Card: return "Карта (старый способ)";
+                case PaymentMethod.Transfer: return "Перевод (старый способ)";
+                default: return "Другое (старый способ)";
+            }
+        }
+    }
     public enum SaleStatus { Completed }
     public enum ShiftStatus { Open, Closed }
 

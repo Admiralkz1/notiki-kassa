@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Data.SQLite;
 using System.IO;
+using System.Linq;
 using Notikikassa.Core;
 using Notikikassa.Core.Domain;
 using Notikikassa.Core.Security;
@@ -34,8 +35,8 @@ namespace Notikikassa.Data.Tests
             using (var t = new TempDb())
             {
                 var m = new MigrationRunner(t.Db);
-                Assert.Equal(7, m.Migrate());
-                Assert.Equal(7, m.Migrate());
+                Assert.Equal(8, m.Migrate());
+                Assert.Equal(8, m.Migrate());
                 Assert.True(m.IntegrityOk());
             }
         }
@@ -110,6 +111,106 @@ namespace Notikikassa.Data.Tests
                 Assert.True(all[0].IsActive); // активные первыми
                 Assert.Equal(500000, all[0].SalePrice.Minor);
             }
+        }
+    }
+}
+
+namespace Notikikassa.Data.Tests
+{
+    public class TableRebuildMigrationTests
+    {
+        private static long Count(Db db, string sql) { using (var c = db.Open()) using (var cmd = c.CreateCommand()) { cmd.CommandText = sql; return Convert.ToInt64(cmd.ExecuteScalar()); } }
+        private static void Run(Db db, string sql) { using (var c = db.Open()) using (var cmd = c.CreateCommand()) { cmd.CommandText = sql; cmd.ExecuteNonQuery(); } }
+
+        // Миграция с маркером -- no-fk пересоздаёт родительскую таблицу, на которую ссылается дочерняя.
+        private const string Rebuild = @"-- no-fk
+CREATE TABLE parent_new (id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('a','b')));
+INSERT INTO parent_new SELECT id, kind FROM parent;
+DROP TABLE parent;
+ALTER TABLE parent_new RENAME TO parent;";
+
+        private static MigrationRunner Prepare(TempDb t, string migration2)
+        {
+            var first = new MigrationRunner(t.Db, new[] { new KeyValuePair<int, string>(1,
+                "CREATE TABLE parent (id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('a')));" +
+                "CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL REFERENCES parent(id));" +
+                "INSERT INTO parent VALUES (1,'a'),(2,'a'); INSERT INTO child VALUES (10,1),(11,2);") });
+            first.Migrate();
+            return new MigrationRunner(t.Db, new[] { new KeyValuePair<int, string>(1, "-"), new KeyValuePair<int, string>(2, migration2) });
+        }
+
+        [Fact]
+        public void No_fk_migration_rebuilds_a_referenced_table_and_keeps_data_and_foreign_keys_on()
+        {
+            using (var t = new TempDb())
+            {
+                var runner = Prepare(t, Rebuild);
+                Assert.Equal(2, runner.Migrate());
+                Assert.Equal(2, Count(t.Db, "SELECT COUNT(*) FROM parent")); Assert.Equal(2, Count(t.Db, "SELECT COUNT(*) FROM child"));
+                Run(t.Db, "INSERT INTO parent VALUES (3,'b')");                        // новое допустимое значение CHECK
+                Assert.Throws<SQLiteException>(() => Run(t.Db, "INSERT INTO parent VALUES (4,'zzz')"));
+                Assert.Throws<SQLiteException>(() => Run(t.Db, "INSERT INTO child VALUES (12, 999)"));   // внешний ключ по-прежнему работает
+                Assert.True(runner.IntegrityOk());
+            }
+        }
+
+        [Fact]
+        public void No_fk_migration_that_orphans_rows_is_rolled_back_and_foreign_keys_are_restored()
+        {
+            using (var t = new TempDb())
+            {
+                var runner = Prepare(t, "-- no-fk\nDELETE FROM parent WHERE id = 1;");     // у child остаётся сирота
+                var ex = Assert.Throws<InvalidOperationException>(() => runner.Migrate());
+                Assert.Contains("внешние ключи", ex.Message);
+                Assert.Equal(2, Count(t.Db, "SELECT COUNT(*) FROM parent"));               // откат: родитель на месте
+                Assert.Equal(1, runner.CurrentVersion());
+                Assert.Throws<SQLiteException>(() => Run(t.Db, "INSERT INTO child VALUES (13, 999)")); // FK включены на новых соединениях
+            }
+        }
+
+        [Fact]
+        public void Real_migration_008_keeps_existing_sales_and_accepts_the_new_methods()
+        {
+            using (var t = new TempDb())
+            {
+                // база версии 7 с продажами старыми способами (в т.ч. с возвратом), затем реальная миграция 008
+                var all = new MigrationRunner(t.Db);
+                var upToSeven = typeof(MigrationRunner).Assembly;
+                var runner7 = new MigrationRunner(t.Db, ReadEmbedded(upToSeven, 7));
+                runner7.Migrate();
+                Run(t.Db, "INSERT INTO users(name,login,password_hash,password_salt,role,is_active,created_at,updated_at) VALUES('o','o','h','s','owner',1,'t','t')");
+                Run(t.Db, "INSERT INTO categories(name,sort_order,is_active,created_at) VALUES('c',0,1,'t')");
+                Run(t.Db, "INSERT INTO catalog_items(type,category_id,name,sale_price_minor,is_active,created_at,updated_at) VALUES('product',1,'m',500000,1,'t','t')");
+                Run(t.Db, "INSERT INTO kassa_shifts(cashier_id,opening_amount_minor,opened_at,status) VALUES(1,0,'t','open')");
+                Run(t.Db, "INSERT INTO sales(sale_number,cashier_id,shift_id,subtotal_minor,total_minor,payment_method,status,created_at,completed_at) VALUES('S1',1,1,500000,500000,'card','completed','t','t'),('S2',1,1,500000,500000,'cash','completed','t','t')");
+                Run(t.Db, "INSERT INTO sale_items(sale_id,catalog_item_id,item_name_snapshot,item_type_snapshot,quantity,unit_price_minor,line_total_minor) VALUES(1,1,'m','product',1,500000,500000)");
+                Run(t.Db, "INSERT INTO refunds(original_sale_id,user_id,shift_id,reason,amount_minor,payment_method,created_at) VALUES(1,1,1,'r',500000,'card','t')");
+                Run(t.Db, "INSERT INTO refund_items(refund_id,sale_item_id,quantity,amount_minor) VALUES(1,1,1,500000)");
+                var uidsBefore = Count(t.Db, "SELECT COUNT(DISTINCT uid) FROM sales");
+
+                Assert.Equal(8, all.Migrate());
+
+                Assert.Equal(2, Count(t.Db, "SELECT COUNT(*) FROM sales")); Assert.Equal(1, Count(t.Db, "SELECT COUNT(*) FROM refunds"));
+                Assert.Equal(1, Count(t.Db, "SELECT COUNT(*) FROM sales WHERE payment_method='card'"));      // старое значение читается
+                Assert.Equal(uidsBefore, Count(t.Db, "SELECT COUNT(DISTINCT uid) FROM sales"));
+                Run(t.Db, "INSERT INTO sales(sale_number,cashier_id,shift_id,subtotal_minor,total_minor,payment_method,status,created_at,completed_at) VALUES('S3',1,1,1,1,'kaspi','completed','t','t'),('S4',1,1,1,1,'qr','completed','t','t')");
+                Assert.Throws<SQLiteException>(() => Run(t.Db, "INSERT INTO sales(sale_number,cashier_id,shift_id,subtotal_minor,total_minor,payment_method,status,created_at,completed_at) VALUES('S5',1,1,1,1,'bitcoin','completed','t','t')"));
+                Assert.Throws<SQLiteException>(() => Run(t.Db, "INSERT INTO sale_items(sale_id,catalog_item_id,item_name_snapshot,item_type_snapshot,quantity,unit_price_minor,line_total_minor) VALUES(999,1,'x','product',1,1,1)"));
+                Assert.True(all.IntegrityOk());
+            }
+        }
+
+        private static List<KeyValuePair<int, string>> ReadEmbedded(System.Reflection.Assembly asm, int maxVersion)
+        {
+            var list = new List<KeyValuePair<int, string>>();
+            foreach (var name in asm.GetManifestResourceNames().Where(n => n.EndsWith(".sql")))
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(name, @"(\d{3})_[^.]*\.sql$");
+                if (!m.Success || int.Parse(m.Groups[1].Value) > maxVersion) continue;
+                using (var s = asm.GetManifestResourceStream(name)) using (var r = new System.IO.StreamReader(s))
+                    list.Add(new KeyValuePair<int, string>(int.Parse(m.Groups[1].Value), r.ReadToEnd()));
+            }
+            return list;
         }
     }
 }

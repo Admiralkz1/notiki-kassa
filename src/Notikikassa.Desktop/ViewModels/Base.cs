@@ -18,6 +18,16 @@ namespace Notikikassa.Desktop.ViewModels
         protected void Raise(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
 
+    /// <summary>Команда с параметром (CommandParameter из XAML), например быстрые кнопки скидки.</summary>
+    public class ParamCommand : ICommand
+    {
+        private readonly Action<object> _run; private readonly Func<object, bool> _can;
+        public ParamCommand(Action<object> run, Func<object, bool> can = null) { _run = run; _can = can; }
+        public event EventHandler CanExecuteChanged { add { CommandManager.RequerySuggested += value; } remove { CommandManager.RequerySuggested -= value; } }
+        public bool CanExecute(object p) => _can == null || _can(p);
+        public void Execute(object p) => _run(p);
+    }
+
     public class RelayCommand : ICommand
     {
         private readonly Action _run; private readonly Func<bool> _can;

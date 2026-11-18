@@ -99,7 +99,7 @@ namespace Notikikassa.Core.Tests
         public void Partial_then_more_within_limit_then_over_limit_rejected()
         {
             Shifts().Open(_cashier, Money.Zero); Shifts().Open(_owner, Money.Zero);
-            var sale = Sell(_cashier, 3, PaymentMethod.Card);
+            var sale = Sell(_cashier, 3, PaymentMethod.KaspiTransfer);
             var itemId = sale.Items[0].Id;
             Refunds().Refund(_owner, sale.Id, new[] { new RefundLineRequest { SaleItemId = itemId, Quantity = 1 } }, "брак");
             Assert.Equal(RefundStatus.Partial, Query().GetDetails(_owner, sale.Id).Status);
@@ -116,7 +116,7 @@ namespace Notikikassa.Core.Tests
         public void Duplicate_lines_are_summed_before_limit_check()
         {
             Shifts().Open(_cashier, Money.Zero); Shifts().Open(_owner, Money.Zero);
-            var sale = Sell(_cashier, 2, PaymentMethod.Card);
+            var sale = Sell(_cashier, 2, PaymentMethod.KaspiTransfer);
             var id = sale.Items[0].Id;
             Assert.Throws<ValidationException>(() => Refunds().Refund(_owner, sale.Id,
                 new[] { new RefundLineRequest { SaleItemId = id, Quantity = 2 }, new RefundLineRequest { SaleItemId = id, Quantity = 1 } }, "x"));
@@ -127,11 +127,11 @@ namespace Notikikassa.Core.Tests
         public void Refund_amount_uses_price_at_sale_time_and_validates_quantity()
         {
             Shifts().Open(_cashier, Money.Zero);
-            var sale = Sell(_cashier, 2, PaymentMethod.Card);
+            var sale = Sell(_cashier, 2, PaymentMethod.KaspiTransfer);
             _mouse.SalePrice = Money.FromTenge(9999); // цену потом поменяли
             var r = Refunds().Refund(_owner, sale.Id, new[] { new RefundLineRequest { SaleItemId = sale.Items[0].Id, Quantity = 1 } }, "брак");
             Assert.Equal(Money.FromTenge(5000), r.Amount);
-            Assert.Equal(PaymentMethod.Card, r.PaymentMethod);
+            Assert.Equal(PaymentMethod.KaspiTransfer, r.PaymentMethod);
             Assert.Throws<ValidationException>(() =>
                 Refunds().Refund(_owner, sale.Id, new[] { new RefundLineRequest { SaleItemId = sale.Items[0].Id, Quantity = 0 } }, "x"));
             Assert.Throws<ValidationException>(() => Refunds().Refund(_owner, sale.Id, new RefundLineRequest[0], "x"));
@@ -144,7 +144,7 @@ namespace Notikikassa.Core.Tests
         {
             Shifts().Open(_cashier, Money.Zero);
             var cash = Sell(_cashier, 1, PaymentMethod.Cash);
-            var card = Sell(_cashier, 1, PaymentMethod.Card);
+            var card = Sell(_cashier, 1, PaymentMethod.KaspiTransfer);
             Assert.Throws<ValidationException>(() => Refunds().RefundFull(_owner, cash.Id, "брак"));
             var r = Refunds().RefundFull(_owner, card.Id, "брак");
             Assert.Null(r.ShiftId);
@@ -157,7 +157,7 @@ namespace Notikikassa.Core.Tests
             var shiftC = Shifts().Open(_cashier, Money.FromTenge(10000));
             Shifts().Open(_owner, Money.FromTenge(1000));
             var cash = Sell(_cashier, 3, PaymentMethod.Cash);   // +15 000 в смене кассира
-            Sell(_cashier, 2, PaymentMethod.Card);              // не наличные
+            Sell(_cashier, 2, PaymentMethod.KaspiTransfer);              // не наличные
             Shifts().CashIn(_cashier, Money.FromTenge(2000), "размен");
             Shifts().CashOut(_cashier, Money.FromTenge(500), "инкассация");
             Assert.Equal(Money.FromTenge(26500), Shifts().Expected(shiftC));
@@ -243,7 +243,7 @@ namespace Notikikassa.Core.Tests
         public void Summary_status_is_derived_from_refunds()
         {
             Shifts().Open(_cashier, Money.Zero);
-            var sale = Sell(_cashier, 2, PaymentMethod.Card);
+            var sale = Sell(_cashier, 2, PaymentMethod.KaspiTransfer);
             Assert.Equal(RefundStatus.None, Query().Search(_owner, new SaleFilter())[0].Status);
             Refunds().Refund(_owner, sale.Id, new[] { new RefundLineRequest { SaleItemId = sale.Items[0].Id, Quantity = 1 } }, "x");
             Assert.Equal(RefundStatus.Partial, Query().Search(_owner, new SaleFilter())[0].Status);

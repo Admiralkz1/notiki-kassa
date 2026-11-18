@@ -21,6 +21,7 @@ namespace Notikikassa.Core.Services
         public Sale Complete(User actor, Cart cart, PaymentMethod method)
         {
             Permissions.Require(actor, Permission.CreateSale);
+            if (!PaymentMethods.IsSelectable(method)) throw new ValidationException("Выберите способ оплаты: наличные, Kaspi перевод или QR-код.");
             if (cart == null || cart.IsEmpty) throw new ValidationException("Корзина пуста.");
             var shift = _shifts.GetOpenForUser(actor.Id) ?? throw new ValidationException("Откройте смену, чтобы оформлять продажи.");
 

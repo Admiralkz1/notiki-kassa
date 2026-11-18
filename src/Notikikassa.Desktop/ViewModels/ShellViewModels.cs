@@ -63,7 +63,16 @@ namespace Notikikassa.Desktop.ViewModels
         public User User { get; }
         public string Greeting => $"{User.Name} ({(User.Role == Role.Owner ? "владелец" : "кассир")})";
         public Visibility UsersVisibility => Permissions.Has(User, Permission.ManageUsers) ? Visibility.Visible : Visibility.Collapsed;
-        public ViewModelBase Current { get => _current; private set => Set(ref _current, value); }
+        public ViewModelBase Current { get => _current; private set { if (Set(ref _current, value)) foreach (var p in MarkNames) Raise(p); } }
+        private static readonly string[] MarkNames = { "SaleMark", "ShiftMark", "SalesMark", "AnalyticsMark", "CatalogMark", "UsersMark", "BackupMark" };
+        private Visibility Mark<T>() => Current is T ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility SaleMark => Mark<SaleViewModel>();
+        public Visibility ShiftMark => Mark<ShiftViewModel>();
+        public Visibility SalesMark => Mark<SalesHistoryViewModel>();
+        public Visibility AnalyticsMark => Mark<AnalyticsViewModel>();
+        public Visibility CatalogMark => Mark<CatalogViewModel>();
+        public Visibility UsersMark => Mark<UsersViewModel>();
+        public Visibility BackupMark => Mark<BackupViewModel>();
         public RelayCommand ShowSaleCommand { get; }
         public RelayCommand ShowShiftCommand { get; }
         public RelayCommand ShowSalesCommand { get; }

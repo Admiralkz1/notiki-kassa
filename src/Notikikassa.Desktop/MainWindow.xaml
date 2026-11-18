@@ -1,6 +1,7 @@
 <Window x:Class="Notikikassa.Desktop.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Notiki kassa" Icon="Assets/favicon-32.png" Width="1100" Height="720" MinWidth="900" MinHeight="600" WindowStartupLocation="CenterScreen">
+        Title="Notiki kassa" Icon="Assets/favicon-32.png" Background="{StaticResource WindowBrush}" Foreground="{StaticResource TextBrush}"
+        FontFamily="Segoe UI" FontSize="16" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" Width="1100" Height="720" MinWidth="900" MinHeight="600" WindowStartupLocation="CenterScreen">
   <ContentControl Content="{Binding Current}"/>
 </Window>

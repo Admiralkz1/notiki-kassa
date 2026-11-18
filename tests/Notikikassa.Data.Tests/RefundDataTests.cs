@@ -55,7 +55,7 @@ namespace Notikikassa.Data.Tests
             using (var e = new Env())
             {
                 e.Shifts.Open(e.Cashier, Money.Zero); e.Shifts.Open(e.Owner, Money.Zero);
-                var sale = e.Sell(e.Cashier, e.MouseId, 3, PaymentMethod.Card);
+                var sale = e.Sell(e.Cashier, e.MouseId, 3, PaymentMethod.KaspiTransfer);
                 var itemId = sale.Items[0].Id;
                 e.Refunds.Refund(e.Owner, sale.Id, new[] { new RefundLineRequest { SaleItemId = itemId, Quantity = 1 } }, "брак");
                 var d = e.Query.GetDetails(e.Owner, sale.Id);
@@ -77,7 +77,7 @@ namespace Notikikassa.Data.Tests
             using (var e = new Env())
             {
                 e.Shifts.Open(e.Cashier, Money.Zero); e.Shifts.Open(e.Owner, Money.Zero);
-                var sale = e.Sell(e.Cashier, e.MouseId, 2, PaymentMethod.Card);
+                var sale = e.Sell(e.Cashier, e.MouseId, 2, PaymentMethod.KaspiTransfer);
                 var id = sale.Items[0].Id;
                 e.Refunds.Refund(e.Owner, sale.Id, new[] { new RefundLineRequest { SaleItemId = id, Quantity = 2 } }, "всё");
                 Assert.Throws<ValidationException>(() =>
@@ -87,7 +87,7 @@ namespace Notikikassa.Data.Tests
 
                 // Защита на уровне репозитория (минуя сервис): откат целиком, строка refunds не остаётся.
                 var repo = new RefundRepository(e.T.Db);
-                var raw = new Refund { OriginalSaleId = sale.Id, UserId = e.Owner.Id, Reason = "обход сервиса", PaymentMethod = PaymentMethod.Card,
+                var raw = new Refund { OriginalSaleId = sale.Id, UserId = e.Owner.Id, Reason = "обход сервиса", PaymentMethod = PaymentMethod.KaspiTransfer,
                     CreatedAt = e.Clock.UtcNow, Amount = Money.FromTenge(5000) };
                 raw.Items.Add(new RefundItem { SaleItemId = id, Quantity = 1, Amount = Money.FromTenge(5000) });
                 Assert.Throws<ValidationException>(() => repo.Create(raw));
@@ -104,7 +104,7 @@ namespace Notikikassa.Data.Tests
                 var sc = e.Shifts.Open(e.Cashier, Money.FromTenge(10000));
                 var so = e.Shifts.Open(e.Owner, Money.FromTenge(1000));
                 var sale = e.Sell(e.Cashier, e.MouseId, 3, PaymentMethod.Cash);
-                e.Sell(e.Cashier, e.MouseId, 2, PaymentMethod.Card);
+                e.Sell(e.Cashier, e.MouseId, 2, PaymentMethod.KaspiTransfer);
                 e.Shifts.CashIn(e.Cashier, Money.FromTenge(2000), "размен");
                 e.Shifts.CashOut(e.Cashier, Money.FromTenge(500), "инкассация");
                 Assert.Equal(Money.FromTenge(26500), e.Shifts.Expected(sc));
@@ -125,7 +125,7 @@ namespace Notikikassa.Data.Tests
             {
                 e.Shifts.Open(e.Cashier, Money.Zero); e.Shifts.Open(e.Owner, Money.Zero);
                 e.Sell(e.Cashier, e.MouseId, 1, PaymentMethod.Cash);
-                e.Sell(e.Owner, e.CableId, 2, PaymentMethod.Card);
+                e.Sell(e.Owner, e.CableId, 2, PaymentMethod.KaspiTransfer);
                 var now = e.Clock.UtcNow.ToLocalTime();
 
                 Assert.Equal(2, e.Query.Search(e.Owner, new SaleFilter { Range = DateRange.Today(now) }).Count);

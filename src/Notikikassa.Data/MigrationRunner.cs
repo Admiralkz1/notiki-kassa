@@ -50,29 +50,52 @@ namespace Notikikassa.Data
             {
                 foreach (var m in _migrations.Where(x => x.Key > current))
                 {
-                    using (var tx = c.BeginTransaction())
+                    // Миграция, пересоздающая таблицу (SQLite не умеет менять CHECK на месте), помечается первой строкой "-- no-fk":
+                    // проверка внешних ключей отключается ДО транзакции (внутри транзакции PRAGMA не действует),
+                    // перед COMMIT проверяется целостность связей, после — проверка включается обратно.
+                    var noFk = m.Value.TrimStart().StartsWith("-- no-fk", StringComparison.OrdinalIgnoreCase);
+                    if (noFk) Exec(c, "PRAGMA foreign_keys=OFF");
+                    try
                     {
-                        try
+                        using (var tx = c.BeginTransaction())
                         {
-                            Exec(c, m.Value);
-                            using (var cmd = c.CreateCommand())
+                            try
                             {
-                                cmd.CommandText = "INSERT INTO schema_version(version, applied_at) VALUES(@v, @t)";
-                                cmd.Parameters.AddWithValue("@v", m.Key);
-                                cmd.Parameters.AddWithValue("@t", Db.Iso(DateTime.UtcNow));
-                                cmd.ExecuteNonQuery();
+                                Exec(c, m.Value);
+                                if (noFk) EnsureNoForeignKeyViolations(c);
+                                using (var cmd = c.CreateCommand())
+                                {
+                                    cmd.CommandText = "INSERT INTO schema_version(version, applied_at) VALUES(@v, @t)";
+                                    cmd.Parameters.AddWithValue("@v", m.Key);
+                                    cmd.Parameters.AddWithValue("@t", Db.Iso(DateTime.UtcNow));
+                                    cmd.ExecuteNonQuery();
+                                }
+                                tx.Commit();
                             }
-                            tx.Commit();
+                            catch (Exception ex)
+                            {
+                                tx.Rollback();
+                                throw new InvalidOperationException($"Ошибка миграции {m.Key}: {ex.Message}", ex);
+                            }
                         }
-                        catch (Exception ex)
-                        {
-                            tx.Rollback();
-                            throw new InvalidOperationException($"Ошибка миграции {m.Key}: {ex.Message}", ex);
-                        }
+                    }
+                    finally
+                    {
+                        if (noFk) Exec(c, "PRAGMA foreign_keys=ON");
                     }
                 }
             }
             return CurrentVersion();
+        }
+
+        private static void EnsureNoForeignKeyViolations(System.Data.SQLite.SQLiteConnection c)
+        {
+            using (var cmd = c.CreateCommand())
+            {
+                cmd.CommandText = "PRAGMA foreign_key_check";
+                using (var r = cmd.ExecuteReader())
+                    if (r.Read()) throw new InvalidOperationException("после миграции нарушены связи между таблицами (внешние ключи)");
+            }
         }
 
         public bool IntegrityOk()

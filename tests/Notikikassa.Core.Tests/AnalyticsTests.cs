@@ -217,7 +217,7 @@ namespace Notikikassa.Core.Tests
         public void Cashier_stats_include_average_check_refunds_and_payment_split()
         {
             _repo.Sales.Add(Line(1, At(18, 10), 1, "Мышь", 1, "Мыши", 1, 5000, cashier: 2, m: PaymentMethod.Cash));
-            _repo.Sales.Add(Line(2, At(18, 11), 1, "Мышь", 1, "Мыши", 3, 5000, cashier: 2, m: PaymentMethod.Card));  // 15 000
+            _repo.Sales.Add(Line(2, At(18, 11), 1, "Мышь", 1, "Мыши", 3, 5000, cashier: 2, m: PaymentMethod.KaspiTransfer));  // 15 000
             _repo.Sales.Add(Line(3, At(18, 12), 2, "Кабель", 2, "Кабели", 1, 1000, cashier: 3, m: PaymentMethod.Cash));
             _repo.Refunds.Add(Refund(1, 1, At(18, 14), 1, "Мышь", 1, 1, 5000, cashier: 2)); // возврат продажи Айдара, оформил владелец
             var list = Svc().Cashiers(_owner, Today);
@@ -228,7 +228,7 @@ namespace Notikikassa.Core.Tests
             Assert.Equal(Money.FromTenge(10000), a.AverageCheck);
             Assert.Equal(1, a.RefundsCount); Assert.Equal(Money.FromTenge(5000), a.RefundsAmount);
             Assert.Equal(2, a.Payments.Count);
-            Assert.Equal(Money.FromTenge(15000), a.Payments.Single(p => p.Method == PaymentMethod.Card).Amount);
+            Assert.Equal(Money.FromTenge(15000), a.Payments.Single(p => p.Method == PaymentMethod.KaspiTransfer).Amount);
             Assert.Equal(0, list[1].RefundsCount);
         }
 

@@ -36,7 +36,7 @@ namespace Notikikassa.Data.Tests
 
                 var cart = new Cart(); var item = catalogRepo.GetById(mouse); cart.Add(item); cart.SetQuantity(item.Id, 3);
                 cart.SetDiscountBasisPoints(1000); // 10 %
-                var sale = sales.Complete(cashier, cart, PaymentMethod.Card);
+                var sale = sales.Complete(cashier, cart, PaymentMethod.KaspiTransfer);
                 Assert.Equal(Money.FromTenge(13500), sale.Total);
 
                 // история: скидка видна в сводке и в деталях

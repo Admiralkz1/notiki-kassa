@@ -41,7 +41,7 @@ namespace Notikikassa.Data.Tests
                     var cart = new Cart(); var i = catalogRepo.GetById(item); cart.Add(i); cart.SetQuantity(i.Id, qty);
                     return sales.Complete(cashier, cart, m);
                 }
-                var s1 = Sell(mouse, 3, PaymentMethod.Card);   // 15 000, закупка 10 500
+                var s1 = Sell(mouse, 3, PaymentMethod.KaspiTransfer);   // 15 000, закупка 10 500
                 Sell(cable, 5, PaymentMethod.Cash);            //  5 000, без закупки
                 refunds.Refund(owner, s1.Id, new[] { new RefundLineRequest { SaleItemId = s1.Items[0].Id, Quantity = 1 } }, "брак");
 
