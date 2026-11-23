@@ -20,6 +20,7 @@ namespace Notikikassa.Desktop.Services
         private readonly AppServices _ctx; private readonly IClock _clock;
         private readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromHours(1) };
         private DateTime _lastAttemptUtc = DateTime.MinValue;
+        private int _running; // 1 — копия уже делается
 
         public BackupScheduler(AppServices ctx, IClock clock)
         {
@@ -35,13 +36,22 @@ namespace Notikikassa.Desktop.Services
             var last = _ctx.Settings.Load().LastBackupUtc;
             var due = !last.HasValue || now - last.Value >= TimeSpan.FromHours(24);
             if (!due || now - _lastAttemptUtc < TimeSpan.FromHours(1)) return; // не долбим диск при недоступной папке
+            if (System.Threading.Interlocked.CompareExchange(ref _running, 1, 0) != 0) return;
             _lastAttemptUtc = now;
-            try
+            var dispatcher = Dispatcher.CurrentDispatcher;
+            // Снимок базы, архив с фото и копия на флешку — в фоне, чтобы касса не «замирала» посреди продажи.
+            // SQLite (WAL) позволяет читать снимок параллельно с записью продаж.
+            System.Threading.Tasks.Task.Run(() =>
             {
-                var r = _ctx.Backup.Create(BackupKind.Auto);
-                _ctx.BackupState.SetError(r.FullSuccess ? null : "Копия сохранена только на этом компьютере: " + r.ExternalError);
-            }
-            catch (Exception ex) { _ctx.BackupState.SetError("Автоматическая резервная копия не создана: " + ex.Message); }
+                string error;
+                try
+                {
+                    var r = _ctx.Backup.Create(BackupKind.Auto);
+                    error = r.FullSuccess ? null : "Копия сохранена только на этом компьютере: " + r.ExternalError;
+                }
+                catch (Exception ex) { error = "Автоматическая резервная копия не создана: " + ex.Message; }
+                dispatcher.BeginInvoke(new Action(() => { _ctx.BackupState.SetError(error); System.Threading.Interlocked.Exchange(ref _running, 0); }));
+            });
         }
     }
 }
