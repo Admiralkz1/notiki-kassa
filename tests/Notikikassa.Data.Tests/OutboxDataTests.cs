@@ -1,0 +1,255 @@
+using System;
+using System.Collections.Generic;
+using System.Data.SQLite;
+using System.IO;
+using System.Linq;
+using Newtonsoft.Json.Linq;
+using Notikikassa.Core;
+using Notikikassa.Core.Domain;
+using Notikikassa.Core.Security;
+using Notikikassa.Core.Services;
+using Xunit;
+
+namespace Notikikassa.Data.Tests
+{
+    /// <summary>
+    /// Очередь событий для CRM (план интеграции, разделы 6.1–6.4): событие пишется в той же транзакции,
+    /// что операция и аудит; seq монотонен и не переиспользуется; у каждого события свой event_uid.
+    /// </summary>
+    public class OutboxDataTests
+    {
+        private class Clock : IClock { public DateTime UtcNow { get; set; } = new DateTime(2026, 11, 23, 9, 0, 0, DateTimeKind.Utc); }
+
+        private class Env : IDisposable
+        {
+            public TempDb T = new TempDb(); public Clock Clock = new Clock();
+            public User Owner, Cashier; public long MouseId;
+            public SaleService Sales; public ShiftService Shifts; public RefundService Refunds; public ShiftRepository ShiftRepo;
+
+            public Env()
+            {
+                new MigrationRunner(T.Db).Migrate();
+                var users = new UserRepository(T.Db); var audit = new AuditLogRepository(T.Db, Clock);
+                ShiftRepo = new ShiftRepository(T.Db);
+                Owner = new AuthService(users, audit, Clock, new LoginThrottle(Clock), 100).CreateOwner("Владелец", "owner", "1234");
+                Cashier = new UserService(users, audit, Clock, 100, ShiftRepo).CreateCashier(Owner, "Айдар", "aidar", "5678");
+                var catalogRepo = new CatalogRepository(T.Db);
+                var cat = new CatalogService(new CategoryRepository(T.Db), catalogRepo, audit, Clock);
+                var c = cat.SaveCategory(Owner, new Category { Name = "Мыши" });
+                MouseId = cat.Save(Owner, new CatalogItem { Name = "Мышь", Sku = "M185", CategoryId = c.Id, SalePrice = Money.FromTenge(5000), PurchasePrice = Money.FromTenge(3500) }).Id;
+                Sales = new SaleService(catalogRepo, new SaleRepository(T.Db), ShiftRepo, audit, Clock);
+                Shifts = new ShiftService(ShiftRepo, audit, Clock);
+                Refunds = new RefundService(new RefundRepository(T.Db), new SaleQueryRepository(T.Db), ShiftRepo, audit, Clock);
+            }
+
+            public Sale Sell(User u, int qty, PaymentMethod m = PaymentMethod.Cash, int discountBp = 0)
+            {
+                var cart = new Cart(); var i = new CatalogRepository(T.Db).GetById(MouseId); cart.Add(i); cart.SetQuantity(i.Id, qty);
+                cart.SetDiscountBasisPoints(discountBp);
+                return Sales.Complete(u, cart, m);
+            }
+
+            public List<Dictionary<string, object>> Events()
+            {
+                var list = new List<Dictionary<string, object>>();
+                using (var c = T.Db.Open())
+                using (var cmd = c.CreateCommand())
+                {
+                    cmd.CommandText = "SELECT seq,event_uid,event_type,schema_version,entity_uid,user_uid,occurred_at,payload,payload_sha256,status FROM sync_outbox ORDER BY seq";
+                    using (var r = cmd.ExecuteReader())
+                        while (r.Read())
+                        {
+                            var row = new Dictionary<string, object>();
+                            for (var k = 0; k < r.FieldCount; k++) row[r.GetName(k)] = r.IsDBNull(k) ? null : r.GetValue(k);
+                            list.Add(row);
+                        }
+                }
+                return list;
+            }
+
+            public string Scalar(string sql) { using (var c = T.Db.Open()) using (var cmd = c.CreateCommand()) { cmd.CommandText = sql; var v = cmd.ExecuteScalar(); return v == null || v is DBNull ? null : v.ToString(); } }
+            public void Exec(string sql) { using (var c = T.Db.Open()) using (var cmd = c.CreateCommand()) { cmd.CommandText = sql; cmd.ExecuteNonQuery(); } }
+            public void Dispose() => T.Dispose();
+        }
+
+        private static JObject Payload(Dictionary<string, object> e) => JObject.Parse((string)e["payload"]);
+
+        [Fact]
+        public void Every_financial_operation_writes_exactly_one_pending_event_in_order()
+        {
+            using (var e = new Env())
+            {
+                var shift = e.Shifts.Open(e.Cashier, Money.FromTenge(1000));
+                var sale = e.Sell(e.Cashier, 3, PaymentMethod.Cash, 1000);
+                e.Shifts.CashIn(e.Cashier, Money.FromTenge(500), "размен");
+                var refund = e.Refunds.Refund(e.Owner, sale.Id, new[] { new RefundLineRequest { SaleItemId = sale.Items[0].Id, Quantity = 1 } }, "брак");
+                e.Shifts.CashOut(e.Owner, Money.FromTenge(200), "инкассация");
+                e.Shifts.Close(e.Cashier, Money.FromTenge(10300));
+
+                var ev = e.Events();
+                Assert.Equal(new[] { "shift.opened", "sale.completed", "cash_movement.recorded", "refund.created", "cash_movement.recorded", "shift.closed" },
+                    ev.Select(x => (string)x["event_type"]).ToArray());
+                Assert.Equal(new long[] { 1, 2, 3, 4, 5, 6 }, ev.Select(x => Convert.ToInt64(x["seq"])).ToArray());
+                Assert.All(ev, x => Assert.Equal("pending", x["status"]));
+                Assert.All(ev, x => Assert.Equal(1L, Convert.ToInt64(x["schema_version"])));
+                Assert.Equal(ev.Count, ev.Select(x => x["event_uid"]).Distinct().Count());              // свой event_uid у каждого события
+                Assert.All(ev, x => Assert.Equal(OutboxWriter.Sha256Hex((string)x["payload"]), x["payload_sha256"]));
+                Assert.Equal("6", e.Scalar("SELECT value FROM app_meta WHERE key='outbox_last_seq'"));
+
+                var shiftUid = e.Scalar($"SELECT uid FROM kassa_shifts WHERE id={shift.Id}");
+                var cashierUid = e.Scalar($"SELECT uid FROM users WHERE id={e.Cashier.Id}");
+                var ownerUid = e.Scalar($"SELECT uid FROM users WHERE id={e.Owner.Id}");
+
+                var opened = Payload(ev[0]);
+                Assert.Equal(shiftUid, ev[0]["entity_uid"]);
+                Assert.Equal(cashierUid, (string)opened["cashier_uid"]);
+                Assert.Equal(100000L, (long)opened["opening_amount"]);
+                Assert.Equal("local", (string)opened["opened_via"]);
+
+                var s = Payload(ev[1]);
+                Assert.Equal(sale.Uid, ev[1]["entity_uid"]);
+                Assert.Equal(sale.SaleNumber, (string)s["sale_number"]);
+                Assert.Equal(shiftUid, (string)s["shift_uid"]);
+                Assert.Equal(1500000L, (long)s["subtotal"]);
+                Assert.Equal(1000L, (long)s["discount_bp"]);
+                Assert.Equal(150000L, (long)s["discount"]);
+                Assert.Equal(1350000L, (long)s["total"]);
+                Assert.Equal("cash", (string)s["payment_method"]);
+                var item = (JObject)s["items"][0];
+                Assert.Equal(sale.Items[0].Uid, (string)item["item_uid"]);
+                Assert.Equal(e.Scalar($"SELECT uid FROM catalog_items WHERE id={e.MouseId}"), (string)item["catalog_item_uid"]);
+                Assert.Equal(3L, (long)item["quantity"]);
+                Assert.Equal(500000L, (long)item["unit_price"]);
+                Assert.Equal(350000L, (long)item["unit_cost"]);
+                Assert.Equal(1350000L, (long)item["line_total"]);
+                Assert.Equal("M185", (string)item["sku"]);
+
+                var r = Payload(ev[3]);
+                Assert.Equal(refund.Uid, ev[3]["entity_uid"]);
+                Assert.Equal(sale.Uid, (string)r["original_sale_uid"]);
+                Assert.Equal(shiftUid, (string)r["shift_uid"]);           // возврат в смене кассира (Р20)
+                Assert.Equal(ownerUid, (string)r["user_uid"]);            // исполнитель — владелец
+                Assert.Equal(450000L, (long)r["amount"]);
+                Assert.Equal(sale.Items[0].Uid, (string)r["items"][0]["sale_item_uid"]);
+
+                var out_ = Payload(ev[4]);
+                Assert.Equal("out", (string)out_["direction"]);
+                Assert.Equal(ownerUid, (string)out_["user_uid"]);
+                Assert.Equal(shiftUid, (string)out_["shift_uid"]);
+
+                var closed = Payload(ev[5]);
+                Assert.Equal(shiftUid, ev[5]["entity_uid"]);
+                Assert.Equal(1030000L, (long)closed["expected_amount"]); // 1000 + 13500 + 500 − 4500 − 200
+                Assert.Equal(1030000L, (long)closed["actual_amount"]);
+                Assert.Equal(0L, (long)closed["difference"]);
+                Assert.Equal("counted_local", (string)closed["close_mode"]);
+                Assert.Equal(cashierUid, (string)closed["closed_by_uid"]);
+            }
+        }
+
+        [Fact]
+        public void Failed_operation_leaves_no_event_and_does_not_consume_a_sequence_number()
+        {
+            using (var e = new Env())
+            {
+                e.Shifts.Open(e.Cashier, Money.Zero);
+                e.Exec("CREATE TRIGGER test_fail_audit BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT, 'audit down'); END;");
+                Assert.Throws<SQLiteException>(() => e.Sell(e.Cashier, 1));
+                e.Exec("DROP TRIGGER test_fail_audit");
+                Assert.Single(e.Events());
+                Assert.Equal("1", e.Scalar("SELECT value FROM app_meta WHERE key='outbox_last_seq'"));
+
+                // Сбой записи события откатывает саму продажу.
+                e.Exec("CREATE TRIGGER test_fail_outbox BEFORE INSERT ON sync_outbox BEGIN SELECT RAISE(ABORT, 'outbox down'); END;");
+                Assert.Throws<SQLiteException>(() => e.Sell(e.Cashier, 1));
+                Assert.Equal("0", e.Scalar("SELECT COUNT(*) FROM sales"));
+                e.Exec("DROP TRIGGER test_fail_outbox");
+
+                e.Sell(e.Cashier, 1);
+                Assert.Equal(new long[] { 1, 2 }, e.Events().Select(x => Convert.ToInt64(x["seq"])).ToArray());
+            }
+        }
+
+        [Fact]
+        public void Sequence_survives_restart_and_is_not_reused_after_old_events_are_removed()
+        {
+            using (var e = new Env())
+            {
+                e.Shifts.Open(e.Cashier, Money.Zero);
+                e.Sell(e.Cashier, 1);
+                // Подтверждённые события позже удаляются очисткой (90 дней) — номер всё равно не должен повториться.
+                e.Exec("UPDATE sync_outbox SET status='acked'; DELETE FROM sync_outbox;");
+
+                // «Перезапуск»: новые объекты поверх того же файла.
+                var db = new Db(Path.Combine(e.T.Dir, "Data", "notiki-kassa.db"));
+                var audit = new AuditLogRepository(db, e.Clock);
+                var shifts = new ShiftService(new ShiftRepository(db), audit, e.Clock);
+                shifts.CashIn(e.Cashier, Money.FromTenge(1), "после перезапуска");
+
+                var ev = e.Events();
+                Assert.Single(ev);
+                Assert.Equal(3L, Convert.ToInt64(ev[0]["seq"]));
+            }
+        }
+
+        [Fact]
+        public void Same_record_cannot_get_two_events_of_the_same_type()
+        {
+            using (var e = new Env())
+            {
+                e.Shifts.Open(e.Cashier, Money.Zero);
+                var uid = e.Scalar("SELECT entity_uid FROM sync_outbox WHERE event_type='shift.opened'");
+                Assert.Throws<SQLiteException>(() => e.Exec(
+                    $"INSERT INTO sync_outbox(seq,event_uid,event_type,schema_version,entity_uid,occurred_at,payload,payload_sha256,created_at) VALUES(99,'x','shift.opened',1,'{uid}','t','{{}}','h','t')"));
+            }
+        }
+
+        [Fact]
+        public void Only_one_open_shift_per_terminal_even_when_written_around_the_program()
+        {
+            using (var e = new Env())
+            {
+                e.Shifts.Open(e.Cashier, Money.Zero);
+                Assert.Throws<ValidationException>(() => e.Shifts.Open(e.Owner, Money.Zero));
+                Assert.Throws<SQLiteException>(() => e.Exec(
+                    $"INSERT INTO kassa_shifts(cashier_id,opening_amount_minor,opened_at,status) VALUES({e.Owner.Id},0,'2026-01-01T00:00:00.000Z','open')"));
+                Assert.Equal("1", e.Scalar("SELECT COUNT(*) FROM kassa_shifts WHERE status='open'"));
+                Assert.Equal(1, e.Events().Count); // отказ не оставил события
+            }
+        }
+
+        [Fact]
+        public void Owner_cannot_sell_in_cashiers_shift()
+        {
+            using (var e = new Env())
+            {
+                e.Shifts.Open(e.Cashier, Money.Zero);
+                Assert.Throws<ValidationException>(() => e.Sell(e.Owner, 1));
+            }
+        }
+
+        [Fact]
+        public void Database_with_legacy_parallel_open_shifts_still_migrates_and_extra_shifts_can_be_closed()
+        {
+            using (var e = new Env())
+            {
+                // Состояние базы прежней версии: триггеров нет, открыты две смены.
+                e.Exec("DROP TRIGGER trg_one_open_shift_insert; DROP TRIGGER trg_one_open_shift_update;");
+                e.Exec($"INSERT INTO kassa_shifts(cashier_id,opening_amount_minor,opened_at,status) VALUES({e.Cashier.Id},0,'2026-11-01T08:00:00.000Z','open')");
+                e.Exec($"INSERT INTO kassa_shifts(cashier_id,opening_amount_minor,opened_at,status) VALUES({e.Owner.Id},0,'2026-11-01T09:00:00.000Z','open')");
+
+                // Сама миграция 010 не падает на таких данных.
+                var asm = typeof(Db).Assembly;
+                var name = asm.GetManifestResourceNames().Single(n => n.EndsWith("010_one_open_shift_per_terminal.sql"));
+                using (var s = asm.GetManifestResourceStream(name)) using (var rd = new StreamReader(s)) e.Exec(rd.ReadToEnd());
+
+                Assert.Equal("2", e.Scalar("SELECT COUNT(*) FROM kassa_shifts WHERE status='open'"));
+                var cashierShift = e.ShiftRepo.GetOpenForUser(e.Cashier.Id);
+                Assert.Throws<ValidationException>(() => e.Shifts.CurrentForCashOperations(e.Owner).ToString()); // не угадываем
+                e.Shifts.Close(e.Owner, Money.Zero);                        // лишняя смена закрывается обычным порядком
+                Assert.Equal(cashierShift.Id, e.Shifts.CurrentForCashOperations(e.Owner).Id);
+                Assert.Throws<ValidationException>(() => e.Shifts.Open(e.Owner, Money.Zero));
+            }
+        }
+    }
+}

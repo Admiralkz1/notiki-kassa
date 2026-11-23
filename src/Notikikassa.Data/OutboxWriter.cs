@@ -1,0 +1,64 @@
+using System;
+using System.Data.SQLite;
+using System.Security.Cryptography;
+using System.Text;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace Notikikassa.Data
+{
+    /// <summary>
+    /// Типы событий для синхронизации с CRM (формат v1, docs/SYNC_EVENTS.md).
+    /// Каждое событие создаёт ровно одну новую запись со своим uid (entity_uid).
+    /// </summary>
+    public static class SyncEventTypes
+    {
+        public const int SchemaVersion = 1;
+        public const string ShiftOpened = "shift.opened";
+        public const string ShiftClosed = "shift.closed";
+        public const string CashMovementRecorded = "cash_movement.recorded";
+        public const string SaleCompleted = "sale.completed";
+        public const string RefundCreated = "refund.created";
+    }
+
+    /// <summary>
+    /// Запись события в очередь sync_outbox в ПЕРЕДАННОМ соединении — внутри транзакции операции.
+    /// Номер seq берётся из счётчика app_meta.outbox_last_seq в той же транзакции.
+    /// </summary>
+    public static class OutboxWriter
+    {
+        internal static void Enqueue(SQLiteConnection c, string eventType, string entityUid, string userUid, DateTime occurredAtUtc, JObject payload)
+        {
+            if (string.IsNullOrEmpty(entityUid)) throw new InvalidOperationException("У записи нет uid: событие для синхронизации не может быть создано.");
+            using (var cmd = Sql.Cmd(c, "UPDATE app_meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'outbox_last_seq'"))
+                if (cmd.ExecuteNonQuery() != 1) throw new InvalidOperationException("Счётчик очереди синхронизации не найден (outbox_last_seq).");
+            var seq = Convert.ToInt64(Sql.Text(c, "SELECT value FROM app_meta WHERE key = 'outbox_last_seq'"));
+
+            var json = payload.ToString(Formatting.None);
+            using (var cmd = Sql.Cmd(c, @"INSERT INTO sync_outbox(seq,event_uid,event_type,schema_version,entity_uid,user_uid,occurred_at,payload,payload_sha256,status,created_at)
+                                         VALUES(@seq,@eu,@t,@v,@ent,@u,@o,@p,@h,'pending',@c)",
+                "@seq", seq, "@eu", Guid.NewGuid().ToString("D"), "@t", eventType, "@v", SyncEventTypes.SchemaVersion, "@ent", entityUid,
+                "@u", userUid, "@o", Db.Iso(occurredAtUtc), "@p", json, "@h", Sha256Hex(json), "@c", Db.Iso(DateTime.UtcNow)))
+                cmd.ExecuteNonQuery();
+        }
+
+        /// <summary>uid записи по id в этом соединении; null — записи нет.</summary>
+        internal static string Uid(SQLiteConnection c, string table, long? id)
+        {
+            if (id == null) return null;
+            var v = Sql.Text(c, "SELECT uid FROM " + table + " WHERE id = @id", "@id", id.Value);
+            return v.Length == 0 ? null : v;
+        }
+
+        public static string Sha256Hex(string text)
+        {
+            using (var sha = SHA256.Create())
+            {
+                var bytes = sha.ComputeHash(Encoding.UTF8.GetBytes(text));
+                var sb = new StringBuilder(bytes.Length * 2);
+                foreach (var b in bytes) sb.Append(b.ToString("x2"));
+                return sb.ToString();
+            }
+        }
+    }
+}

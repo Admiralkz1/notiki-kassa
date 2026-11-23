@@ -5,6 +5,7 @@ using Notikikassa.Core;
 using Notikikassa.Core.Abstractions;
 using Notikikassa.Core.Domain;
 using Notikikassa.Core.Services;
+using Newtonsoft.Json.Linq;
 
 namespace Notikikassa.Data
 {
@@ -20,6 +21,10 @@ namespace Notikikassa.Data
             {
                 try
                 {
+                    // Смена перепроверяется внутри транзакции: открыта и принадлежит продавцу (продаёт только тот, на кого открыта смена).
+                    if (Sql.Scalar(c, "SELECT COUNT(*) FROM kassa_shifts WHERE id=@s AND cashier_id=@u AND status='open'", "@s", sale.ShiftId, "@u", sale.CashierId) != 1)
+                        throw new ValidationException("Смена закрыта. Откройте смену, чтобы оформлять продажи.");
+
                     // Номер считаем внутри транзакции по локальной дате кассы; UNIQUE(sale_number) — страховка.
                     var localDate = sale.CreatedAt.ToLocalTime();
                     var terminal = Sql.Text(c, "SELECT value FROM app_meta WHERE key = 'terminal_code'");
@@ -47,6 +52,7 @@ namespace Notikikassa.Data
                         i.SaleId = sale.Id;
                     }
                     AuditWriter.Write(c, audit, sale.Id); // в той же транзакции: нет аудита — нет и продажи
+                    EnqueueSaleEvent(c, sale);           // и события для CRM
                     tx.Commit();
                 }
                 catch
@@ -57,6 +63,39 @@ namespace Notikikassa.Data
                     throw;
                 }
             }
+        }
+
+        private static void EnqueueSaleEvent(SQLiteConnection c, Sale sale)
+        {
+            var cashierUid = OutboxWriter.Uid(c, "users", sale.CashierId);
+            var items = new JArray();
+            foreach (var i in sale.Items)
+                items.Add(new JObject
+                {
+                    ["item_uid"] = i.Uid,
+                    ["catalog_item_uid"] = OutboxWriter.Uid(c, "catalog_items", i.CatalogItemId),
+                    ["name"] = i.ItemNameSnapshot,
+                    ["type"] = i.ItemTypeSnapshot == ItemType.Service ? "service" : "product",
+                    ["sku"] = i.SkuSnapshot,
+                    ["quantity"] = i.Quantity,
+                    ["unit_price"] = i.UnitPrice.Minor,
+                    ["unit_cost"] = i.UnitCost.HasValue ? (JToken)i.UnitCost.Value.Minor : JValue.CreateNull(),
+                    ["line_total"] = i.LineTotal.Minor
+                });
+            OutboxWriter.Enqueue(c, SyncEventTypes.SaleCompleted, sale.Uid, cashierUid, sale.CompletedAt, new JObject
+            {
+                ["sale_uid"] = sale.Uid,
+                ["sale_number"] = sale.SaleNumber,
+                ["shift_uid"] = OutboxWriter.Uid(c, "kassa_shifts", sale.ShiftId),
+                ["cashier_uid"] = cashierUid,
+                ["subtotal"] = sale.Subtotal.Minor,
+                ["discount_bp"] = sale.DiscountBasisPoints,
+                ["discount"] = sale.Discount.Minor,
+                ["total"] = sale.Total.Minor,
+                ["payment_method"] = Method(sale.PaymentMethod),
+                ["completed_at"] = Db.Iso(sale.CompletedAt),
+                ["items"] = items
+            });
         }
 
         public static PaymentMethod ParseMethod(string s)
@@ -96,12 +135,15 @@ namespace Notikikassa.Data
         public Shift GetOpenForUser(long userId)
         {
             using (var c = _db.Open())
-            using (var cmd = Sql.Cmd(c, "SELECT id,cashier_id,opening_amount_minor,opened_at FROM kassa_shifts WHERE cashier_id=@u AND status='open'", "@u", userId))
+            using (var cmd = Sql.Cmd(c, "SELECT id,cashier_id,opening_amount_minor,opened_at,uid FROM kassa_shifts WHERE cashier_id=@u AND status='open'", "@u", userId))
             using (var r = cmd.ExecuteReader())
                 return r.Read()
-                    ? new Shift { Id = r.GetInt64(0), CashierId = r.GetInt64(1), OpeningAmount = new Money(r.GetInt64(2)), OpenedAt = Db.ParseIso(r.GetValue(3)), Status = ShiftStatus.Open }
+                    ? new Shift { Id = r.GetInt64(0), CashierId = r.GetInt64(1), OpeningAmount = new Money(r.GetInt64(2)), OpenedAt = Db.ParseIso(r.GetValue(3)), Status = ShiftStatus.Open, Uid = Db.Str(r.GetValue(4)) }
                     : null;
         }
+
+        /// <summary>Открытые смены кассы (при одной смене на кассу — не больше одной; несколько бывает только в базе от прежней версии).</summary>
+        public System.Collections.Generic.IList<Shift> ListOpen() => ListWhere("WHERE status='open' ORDER BY opened_at,id");
 
         public long Insert(Shift s, AuditRecord audit = null)
         {
@@ -111,12 +153,24 @@ namespace Notikikassa.Data
             {
                 try
                 {
+                    // Одна касса — одна открытая смена (решение Р5): проверяется внутри транзакции; триггер страхует запись в обход программы.
                     if (Sql.Scalar(c, "SELECT COUNT(*) FROM kassa_shifts WHERE cashier_id=@u AND status='open'", "@u", s.CashierId) > 0)
                         throw new ValidationException("Смена уже открыта.");
+                    if (Sql.Scalar(c, "SELECT COUNT(*) FROM kassa_shifts WHERE status='open'") > 0)
+                        throw new ValidationException("На кассе уже открыта смена другого сотрудника. Сначала её нужно закрыть.");
                     using (var cmd = Sql.Cmd(c, "INSERT INTO kassa_shifts(uid,cashier_id,opening_amount_minor,opened_at,status) VALUES(@uid,@u,@o,@t,'open')",
                         "@uid", s.Uid, "@u", s.CashierId, "@o", s.OpeningAmount.Minor, "@t", Db.Iso(s.OpenedAt))) cmd.ExecuteNonQuery();
                     var id = Sql.LastId(c);
                     AuditWriter.Write(c, audit, id);
+                    var cashierUid = OutboxWriter.Uid(c, "users", s.CashierId);
+                    OutboxWriter.Enqueue(c, SyncEventTypes.ShiftOpened, s.Uid, OutboxWriter.Uid(c, "users", audit?.UserId) ?? cashierUid, s.OpenedAt, new JObject
+                    {
+                        ["shift_uid"] = s.Uid,
+                        ["cashier_uid"] = cashierUid,
+                        ["opening_amount"] = s.OpeningAmount.Minor,
+                        ["opened_at"] = Db.Iso(s.OpenedAt),
+                        ["opened_via"] = "local"
+                    });
                     tx.Commit();
                     return id;
                 }
@@ -143,6 +197,19 @@ namespace Notikikassa.Data
                         if (cmd.ExecuteNonQuery() != 1) throw new ValidationException("Смена уже закрыта.");
                     }
                     AuditWriter.Write(c, audit, s.Id);
+                    var shiftUid = OutboxWriter.Uid(c, "kassa_shifts", s.Id);
+                    var closedByUid = OutboxWriter.Uid(c, "users", audit?.UserId);
+                    OutboxWriter.Enqueue(c, SyncEventTypes.ShiftClosed, shiftUid, closedByUid, s.ClosedAt.Value, new JObject
+                    {
+                        ["shift_uid"] = shiftUid,
+                        ["cashier_uid"] = OutboxWriter.Uid(c, "users", s.CashierId),
+                        ["expected_amount"] = s.ExpectedClosingAmount.Value.Minor,
+                        ["actual_amount"] = s.ActualClosingAmount.Value.Minor,
+                        ["difference"] = s.Difference.Value.Minor,
+                        ["close_mode"] = "counted_local",
+                        ["closed_by_uid"] = closedByUid,
+                        ["closed_at"] = Db.Iso(s.ClosedAt.Value)
+                    });
                     tx.Commit();
                 }
                 catch { tx.Rollback(); throw; }
@@ -165,6 +232,16 @@ namespace Notikikassa.Data
                         "@a", m.Amount.Minor, "@r", m.Reason, "@c", Db.Iso(m.CreatedAt))) cmd.ExecuteNonQuery();
                     var id = Sql.LastId(c);
                     AuditWriter.Write(c, audit);
+                    var userUid = OutboxWriter.Uid(c, "users", m.UserId);
+                    OutboxWriter.Enqueue(c, SyncEventTypes.CashMovementRecorded, m.Uid, userUid, m.CreatedAt, new JObject
+                    {
+                        ["movement_uid"] = m.Uid,
+                        ["shift_uid"] = OutboxWriter.Uid(c, "kassa_shifts", m.ShiftId),
+                        ["user_uid"] = userUid,
+                        ["direction"] = m.Type == CashMovementType.CashIn ? "in" : "out",
+                        ["amount"] = m.Amount.Minor,
+                        ["reason"] = m.Reason
+                    });
                     tx.Commit();
                     return id;
                 }
@@ -194,14 +271,14 @@ namespace Notikikassa.Data
         {
             var list = new System.Collections.Generic.List<CashMovement>();
             using (var c = _db.Open())
-            using (var cmd = Sql.Cmd(c, "SELECT id,shift_id,user_id,type,amount_minor,reason,created_at FROM kassa_movements WHERE shift_id=@s ORDER BY created_at,id", "@s", shiftId))
+            using (var cmd = Sql.Cmd(c, "SELECT id,shift_id,user_id,type,amount_minor,reason,created_at,uid FROM kassa_movements WHERE shift_id=@s ORDER BY created_at,id", "@s", shiftId))
             using (var r = cmd.ExecuteReader())
                 while (r.Read())
                     list.Add(new CashMovement
                     {
                         Id = r.GetInt64(0), ShiftId = r.GetInt64(1), UserId = r.GetInt64(2),
                         Type = r.GetString(3) == "kassa_in" ? CashMovementType.CashIn : CashMovementType.CashOut,
-                        Amount = new Money(r.GetInt64(4)), Reason = r.GetString(5), CreatedAt = Db.ParseIso(r.GetValue(6))
+                        Amount = new Money(r.GetInt64(4)), Reason = r.GetString(5), CreatedAt = Db.ParseIso(r.GetValue(6)), Uid = Db.Str(r.GetValue(7))
                     });
             return list;
         }
@@ -225,7 +302,7 @@ namespace Notikikassa.Data
         {
             var list = new System.Collections.Generic.List<Shift>();
             using (var c = _db.Open())
-            using (var cmd = Sql.Cmd(c, "SELECT id,cashier_id,opening_amount_minor,expected_closing_amount_minor,actual_closing_amount_minor,difference_minor,opened_at,closed_at,status FROM kassa_shifts " + tail, kv))
+            using (var cmd = Sql.Cmd(c, "SELECT id,cashier_id,opening_amount_minor,expected_closing_amount_minor,actual_closing_amount_minor,difference_minor,opened_at,closed_at,status,uid FROM kassa_shifts " + tail, kv))
             using (var r = cmd.ExecuteReader())
                 while (r.Read())
                     list.Add(new Shift
@@ -235,7 +312,8 @@ namespace Notikikassa.Data
                         ActualClosingAmount = r.IsDBNull(4) ? (Money?)null : new Money(r.GetInt64(4)),
                         Difference = r.IsDBNull(5) ? (Money?)null : new Money(r.GetInt64(5)),
                         OpenedAt = Db.ParseIso(r.GetValue(6)), ClosedAt = r.IsDBNull(7) ? (DateTime?)null : Db.ParseIso(r.GetValue(7)),
-                        Status = r.GetString(8) == "open" ? ShiftStatus.Open : ShiftStatus.Closed
+                        Status = r.GetString(8) == "open" ? ShiftStatus.Open : ShiftStatus.Closed,
+                        Uid = Db.Str(r.GetValue(9))
                     });
             return list;
         }
