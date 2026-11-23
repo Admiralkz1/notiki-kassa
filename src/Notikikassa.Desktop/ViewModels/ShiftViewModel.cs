@@ -24,13 +24,23 @@ namespace Notikikassa.Desktop.ViewModels
         public Visibility OpenVisibility => IsOpen ? Visibility.Collapsed : Visibility.Visible;
         public Visibility CloseVisibility => IsOpen ? Visibility.Visible : Visibility.Collapsed;
         public Visibility OwnerVisibility => Permissions.Has(_user, Permission.ViewAllSales) ? Visibility.Visible : Visibility.Collapsed;
+        // Слепой пересчёт (решение владельца): кассир не видит ожидаемую сумму до закрытия, владелец видит.
         public string StatusText => IsOpen
-            ? $"Смена открыта с {_shift.OpenedAt.ToLocalTime():dd.MM.yyyy HH:mm}. Начальная сумма: {_shift.OpeningAmount}. Ожидаемые наличные: {_ctx.Shifts.Expected(_shift)}."
+            ? $"Смена открыта с {_shift.OpenedAt.ToLocalTime():dd.MM.yyyy HH:mm}. Начальная сумма: {_shift.OpeningAmount}."
+              + (ShiftService.CanSeeExpectedBeforeClose(_user) ? $" Ожидаемые наличные: {_ctx.Shifts.Expected(_shift)}." : " Перед закрытием пересчитайте наличные в кассе и введите сумму.")
             : "Смена не открыта.";
         public string AmountLabel => IsOpen ? "Фактическая сумма наличных в кассе, ₸" : "Начальная сумма наличных, ₸";
 
         public ObservableCollection<string> Movements { get; } = new ObservableCollection<string>();
         public ObservableCollection<string> AllShifts { get; } = new ObservableCollection<string>();
+
+        /// <summary>Открытые смены других сотрудников — владелец может закрыть их по фактическому пересчёту.</summary>
+        public ObservableCollection<OpenShiftItem> OtherOpenShifts { get; } = new ObservableCollection<OpenShiftItem>();
+        private OpenShiftItem _selectedOther; private string _otherAmount = "";
+        public OpenShiftItem SelectedOtherShift { get => _selectedOther; set => Set(ref _selectedOther, value); }
+        public string OtherAmount { get => _otherAmount; set => Set(ref _otherAmount, value); }
+        public Visibility OtherShiftsVisibility => OtherOpenShifts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        public RelayCommand CloseOtherCommand { get; }
 
         public RelayCommand OpenCommand { get; }
         public RelayCommand CloseCommand { get; }
@@ -46,11 +56,23 @@ namespace Notikikassa.Desktop.ViewModels
             }));
             CloseCommand = new RelayCommand(() => Run(() =>
             {
-                var closed = _ctx.Shifts.Close(_user, Parse(Amount));
+                var actual = Parse(Amount);
+                // Закрытие необратимо: подтверждаем введённую сумму (ожидаемая кассиру не показывается).
+                if (MessageBox.Show($"Закрыть смену?\n\nФактическая сумма наличных в кассе: {actual}\n\nПосле закрытия изменить сумму нельзя.",
+                        "Закрытие смены", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                var closed = _ctx.Shifts.Close(_user, actual);
                 _shift = null; Amount = "";
-                var d = closed.Difference.Value;
-                Result = $"Смена закрыта. Ожидалось: {closed.ExpectedClosingAmount}, фактически: {closed.ActualClosingAmount}. " +
-                         (d.Minor == 0 ? "Расхождений нет." : (d.Minor > 0 ? "Излишек: " : "Недостача: ") + new Money(Math.Abs(d.Minor)) + ".");
+                Result = ClosedText(closed);
+            }));
+            CloseOtherCommand = new RelayCommand(() => Run(() =>
+            {
+                if (SelectedOtherShift == null) throw new ValidationException("Выберите смену сотрудника.");
+                var actual = Parse(OtherAmount);
+                if (MessageBox.Show($"Закрыть смену сотрудника «{SelectedOtherShift.Name}»?\n\nФактическая сумма наличных: {actual}\n\nВ журнал будет записано, что смену закрыли вы.",
+                        "Закрытие смены сотрудника", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                var closed = _ctx.Shifts.CloseShiftOf(_user, SelectedOtherShift.ShiftId, actual);
+                OtherAmount = ""; SelectedOtherShift = null;
+                Result = "Смена сотрудника закрыта. " + ClosedText(closed);
             }));
             CashInCommand = new RelayCommand(() => Move(true));
             CashOutCommand = new RelayCommand(() => Move(false));
@@ -66,6 +88,13 @@ namespace Notikikassa.Desktop.ViewModels
             MoveAmount = ""; MoveReason = "";
         });
 
+        private static string ClosedText(Shift closed)
+        {
+            var d = closed.Difference.Value;
+            return $"Ожидалось: {closed.ExpectedClosingAmount}, фактически: {closed.ActualClosingAmount}. " +
+                   (d.Minor == 0 ? "Расхождений нет." : (d.Minor > 0 ? "Излишек: " : "Недостача: ") + new Money(Math.Abs(d.Minor)) + ".");
+        }
+
         private static Money Parse(string text)
         {
             if (!Money.TryParse(text, out var m)) throw new ValidationException("Введите сумму числом.");
@@ -78,7 +107,7 @@ namespace Notikikassa.Desktop.ViewModels
             catch (ValidationException ex) { Error = ex.Message; }
             catch (AccessDeniedException ex) { Error = ex.Message; }
             RefreshLists();
-            foreach (var p in new[] { "IsOpen", "OpenVisibility", "CloseVisibility", "StatusText", "AmountLabel" }) Raise(p);
+            foreach (var p in new[] { "IsOpen", "OpenVisibility", "CloseVisibility", "StatusText", "AmountLabel", "OtherShiftsVisibility" }) Raise(p);
         }
 
         private void RefreshLists()
@@ -89,9 +118,17 @@ namespace Notikikassa.Desktop.ViewModels
                     Movements.Add($"{m.CreatedAt.ToLocalTime():dd.MM HH:mm} · {(m.Type == CashMovementType.CashIn ? "Внесение" : "Изъятие")} {m.Amount} · {m.Reason}");
 
             AllShifts.Clear();
+            OtherOpenShifts.Clear();
             if (Permissions.Has(_user, Permission.ViewAllSales))
             {
                 var names = _ctx.Users.List(_user).ToDictionary(u => u.Id, u => u.Name);
+                if (Permissions.Has(_user, Permission.ManageShifts))
+                    foreach (var s in _ctx.Shifts.ListAll(_user).Where(x => x.Status == ShiftStatus.Open && x.CashierId != _user.Id))
+                    {
+                        var who = names.TryGetValue(s.CashierId, out var n) ? n : "?";
+                        OtherOpenShifts.Add(new OpenShiftItem { ShiftId = s.Id, Name = who,
+                            Text = $"{who}: открыта {s.OpenedAt.ToLocalTime():dd.MM.yyyy HH:mm}, ожидается {_ctx.Shifts.Expected(s)}" });
+                    }
                 foreach (var s in _ctx.Shifts.ListAll(_user).Take(50))
                 {
                     var who = names.TryGetValue(s.CashierId, out var n) ? n : "?";
@@ -102,5 +139,13 @@ namespace Notikikassa.Desktop.ViewModels
                 }
             }
         }
+    }
+
+    public class OpenShiftItem
+    {
+        public long ShiftId { get; set; }
+        public string Name { get; set; }
+        public string Text { get; set; }
+        public override string ToString() => Text;
     }
 }

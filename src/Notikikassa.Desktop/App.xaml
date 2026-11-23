@@ -423,6 +423,15 @@
           <ItemsControl ItemsSource="{Binding Movements}" Margin="0,8,0,0"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" FontSize="14" TextWrapping="Wrap"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
         </StackPanel>
 
+        <StackPanel Visibility="{Binding OtherShiftsVisibility}" Margin="0,24,0,0">
+          <TextBlock Text="Открытые смены сотрудников" FontWeight="Bold" Margin="0,0,0,4"/>
+          <TextBlock Style="{StaticResource Hint}" Text="Например, сотрудник ушёл или его нужно отключить. Пересчитайте наличные и введите фактическую сумму: в журнал будет записано, что смену закрыли вы."/>
+          <ListBox ItemsSource="{Binding OtherOpenShifts}" SelectedItem="{Binding SelectedOtherShift}" DisplayMemberPath="Text" MaxHeight="160" Margin="0,4,0,4" FontSize="14"/>
+          <TextBlock Text="Фактическая сумма наличных, ₸"/>
+          <TextBox Text="{Binding OtherAmount, UpdateSourceTrigger=PropertyChanged}"/>
+          <Button Style="{StaticResource DangerButton}" Content="Закрыть смену сотрудника" Command="{Binding CloseOtherCommand}" HorizontalAlignment="Left"/>
+        </StackPanel>
+
         <StackPanel Visibility="{Binding OwnerVisibility}" Margin="0,24,0,0">
           <TextBlock Text="Смены всех сотрудников" FontWeight="Bold" Margin="0,0,0,4"/>
           <ItemsControl ItemsSource="{Binding AllShifts}"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" FontSize="14" TextWrapping="Wrap" Margin="0,2"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
