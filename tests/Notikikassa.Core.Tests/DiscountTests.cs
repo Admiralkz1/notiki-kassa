@@ -89,8 +89,7 @@ namespace Notikikassa.Core.Tests
             new CatalogService(_cats, _items, _audit, _clock).SaveCategory(_owner, new Category { Name = "К" });
             _mouse = new CatalogItem { Name = "Мышь", CategoryId = 1, SalePrice = Money.FromTenge(5000), PurchasePrice = Money.FromTenge(3500), IsActive = true }; _mouse.Id = _items.Insert(_mouse);
             _cable = new CatalogItem { Name = "Кабель", CategoryId = 1, SalePrice = Money.FromTenge(1000), IsActive = true }; _cable.Id = _items.Insert(_cable);
-            new ShiftService(_shifts, _audit, _clock).Open(_cashier, Money.Zero);
-            new ShiftService(_shifts, _audit, _clock).Open(_owner, Money.Zero);
+            new ShiftService(_shifts, _audit, _clock).Open(_cashier, Money.Zero); // одна касса — одна смена
         }
 
         private SaleService Sales() => new SaleService(_items, _sales, _shifts, _audit, _clock);
@@ -134,6 +133,9 @@ namespace Notikikassa.Core.Tests
         [Fact]
         public void Owner_can_also_apply_discount()
         {
+            // Чтобы продавать самому, владелец закрывает смену кассира и открывает свою (Р20).
+            new ShiftService(_shifts, _audit, _clock).Close(_cashier, Money.Zero);
+            new ShiftService(_shifts, _audit, _clock).Open(_owner, Money.Zero);
             var sale = Sales().Complete(_owner, CartOf(1, 0, 750), PaymentMethod.KaspiTransfer);   // 7,5 % от 5 000 = 375
             Assert.Equal(Money.FromTenge(375), sale.Discount);
             Assert.Equal(Money.FromTenge(4625), sale.Total);

@@ -54,7 +54,7 @@ namespace Notikikassa.Data.Tests
         {
             using (var e = new Env())
             {
-                e.Shifts.Open(e.Cashier, Money.Zero); e.Shifts.Open(e.Owner, Money.Zero);
+                e.Shifts.Open(e.Cashier, Money.Zero);
                 var sale = e.Sell(e.Cashier, e.MouseId, 3, PaymentMethod.KaspiTransfer);
                 var itemId = sale.Items[0].Id;
                 e.Refunds.Refund(e.Owner, sale.Id, new[] { new RefundLineRequest { SaleItemId = itemId, Quantity = 1 } }, "брак");
@@ -76,7 +76,7 @@ namespace Notikikassa.Data.Tests
         {
             using (var e = new Env())
             {
-                e.Shifts.Open(e.Cashier, Money.Zero); e.Shifts.Open(e.Owner, Money.Zero);
+                e.Shifts.Open(e.Cashier, Money.Zero);
                 var sale = e.Sell(e.Cashier, e.MouseId, 2, PaymentMethod.KaspiTransfer);
                 var id = sale.Items[0].Id;
                 e.Refunds.Refund(e.Owner, sale.Id, new[] { new RefundLineRequest { SaleItemId = id, Quantity = 2 } }, "всё");
@@ -102,7 +102,7 @@ namespace Notikikassa.Data.Tests
             using (var e = new Env())
             {
                 var sc = e.Shifts.Open(e.Cashier, Money.FromTenge(10000));
-                var so = e.Shifts.Open(e.Owner, Money.FromTenge(1000));
+                Assert.Throws<ValidationException>(() => e.Shifts.Open(e.Owner, Money.FromTenge(1000))); // одна касса — одна смена
                 var sale = e.Sell(e.Cashier, e.MouseId, 3, PaymentMethod.Cash);
                 e.Sell(e.Cashier, e.MouseId, 2, PaymentMethod.KaspiTransfer);
                 e.Shifts.CashIn(e.Cashier, Money.FromTenge(2000), "размен");
@@ -110,11 +110,15 @@ namespace Notikikassa.Data.Tests
                 Assert.Equal(Money.FromTenge(26500), e.Shifts.Expected(sc));
                 Assert.Equal(2, e.Shifts.Movements(e.Cashier, sc.Id).Count);
 
-                e.Refunds.Refund(e.Owner, sale.Id, new[] { new RefundLineRequest { SaleItemId = sale.Items[0].Id, Quantity = 1 } }, "брак");
-                Assert.Equal(Money.FromTenge(26500), e.Shifts.Expected(sc));
-                Assert.Equal(Money.FromTenge(-4000), e.Shifts.Expected(so));
-                Assert.Throws<ValidationException>(() => e.Shifts.CashOut(e.Cashier, Money.FromTenge(26501), "много"));
-                Assert.Equal(2, e.Shifts.ListAll(e.Owner).Count);
+                // Владелец возвращает наличные в текущей смене кассы (кассира), исполнитель — владелец (Р20).
+                var r = e.Refunds.Refund(e.Owner, sale.Id, new[] { new RefundLineRequest { SaleItemId = sale.Items[0].Id, Quantity = 1 } }, "брак");
+                Assert.Equal(sc.Id, r.ShiftId);
+                Assert.Equal(Money.FromTenge(21500), e.Shifts.Expected(sc));
+                Assert.Throws<ValidationException>(() => e.Shifts.CashOut(e.Cashier, Money.FromTenge(21501), "много"));
+                var m = e.Shifts.CashOut(e.Owner, Money.FromTenge(1500), "инкассация");
+                Assert.Equal(sc.Id, m.ShiftId);
+                Assert.Equal(Money.FromTenge(20000), e.Shifts.Expected(sc));
+                Assert.Single(e.Shifts.ListAll(e.Owner));
             }
         }
 
@@ -123,8 +127,10 @@ namespace Notikikassa.Data.Tests
         {
             using (var e = new Env())
             {
-                e.Shifts.Open(e.Cashier, Money.Zero); e.Shifts.Open(e.Owner, Money.Zero);
+                e.Shifts.Open(e.Cashier, Money.Zero);
                 e.Sell(e.Cashier, e.MouseId, 1, PaymentMethod.Cash);
+                e.Shifts.Close(e.Cashier, Money.FromTenge(5000)); // смены — последовательно
+                e.Shifts.Open(e.Owner, Money.Zero);
                 e.Sell(e.Owner, e.CableId, 2, PaymentMethod.KaspiTransfer);
                 var now = e.Clock.UtcNow.ToLocalTime();
 

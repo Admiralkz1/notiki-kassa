@@ -12,7 +12,7 @@ namespace Notikikassa.Desktop.ViewModels
     public class ShiftViewModel : ViewModelBase
     {
         private readonly AppServices _ctx; private readonly User _user;
-        private Shift _shift; private string _amount = ""; private string _error; private string _result;
+        private Shift _shift; private Shift _cashShift; private string _cashShiftNote; private string _amount = ""; private string _error; private string _result;
         private string _moveAmount = ""; private string _moveReason = "";
 
         public string Amount { get => _amount; set => Set(ref _amount, value); }
@@ -21,14 +21,18 @@ namespace Notikikassa.Desktop.ViewModels
         public string Error { get => _error; set => Set(ref _error, value); }
         public string Result { get => _result; set => Set(ref _result, value); }
         public bool IsOpen => _shift != null;
-        public Visibility OpenVisibility => IsOpen ? Visibility.Collapsed : Visibility.Visible;
+        // Пока на кассе открыта чужая смена, открыть свою нельзя (одна касса — одна смена): кнопку не показываем.
+        public Visibility OpenVisibility => IsOpen || _cashShift != null ? Visibility.Collapsed : Visibility.Visible;
+        public Visibility AmountVisibility => IsOpen || _cashShift == null ? Visibility.Visible : Visibility.Collapsed;
         public Visibility CloseVisibility => IsOpen ? Visibility.Visible : Visibility.Collapsed;
+        /// <summary>Внесение/изъятие доступно, если есть смена для наличных операций: своя или (у владельца) текущая смена кассы.</summary>
+        public Visibility MovementVisibility => _cashShift != null ? Visibility.Visible : Visibility.Collapsed;
         public Visibility OwnerVisibility => Permissions.Has(_user, Permission.ViewAllSales) ? Visibility.Visible : Visibility.Collapsed;
         // Слепой пересчёт (решение владельца): кассир не видит ожидаемую сумму до закрытия, владелец видит.
         public string StatusText => IsOpen
             ? $"Смена открыта с {_shift.OpenedAt.ToLocalTime():dd.MM.yyyy HH:mm}. Начальная сумма: {_shift.OpeningAmount}."
               + (ShiftService.CanSeeExpectedBeforeClose(_user) ? $" Ожидаемые наличные: {_ctx.Shifts.Expected(_shift)}." : " Перед закрытием пересчитайте наличные в кассе и введите сумму.")
-            : "Смена не открыта.";
+            : (_cashShiftNote ?? "Смена не открыта.");
         public string AmountLabel => IsOpen ? "Фактическая сумма наличных в кассе, ₸" : "Начальная сумма наличных, ₸";
 
         public ObservableCollection<string> Movements { get; } = new ObservableCollection<string>();
@@ -107,14 +111,25 @@ namespace Notikikassa.Desktop.ViewModels
             catch (ValidationException ex) { Error = ex.Message; }
             catch (AccessDeniedException ex) { Error = ex.Message; }
             RefreshLists();
-            foreach (var p in new[] { "IsOpen", "OpenVisibility", "CloseVisibility", "StatusText", "AmountLabel", "OtherShiftsVisibility" }) Raise(p);
+            foreach (var p in new[] { "IsOpen", "OpenVisibility", "CloseVisibility", "StatusText", "AmountLabel", "OtherShiftsVisibility", "MovementVisibility", "AmountVisibility" }) Raise(p);
         }
 
         private void RefreshLists()
         {
+            // Смена для наличных операций: своя или, у владельца без своей смены, текущая смена кассы (Р20).
+            _cashShiftNote = null;
+            try { _cashShift = _ctx.Shifts.CurrentForCashOperations(_user); }
+            catch (ValidationException ex) { _cashShift = null; _cashShiftNote = ex.Message; }
+            if (_shift == null && _cashShift != null)
+            {
+                var holder = _ctx.Users.List(_user).FirstOrDefault(u => u.Id == _cashShift.CashierId)?.Name ?? "?";
+                _cashShiftNote = $"Своей смены нет. На кассе открыта смена сотрудника «{holder}» с {_cashShift.OpenedAt.ToLocalTime():dd.MM.yyyy HH:mm}, ожидаемые наличные: {_ctx.Shifts.Expected(_cashShift)}. " +
+                                 "Возвраты, внесения и изъятия записываются в эту смену от вашего имени. Чтобы продавать самому, закройте её и откройте свою.";
+            }
+
             Movements.Clear();
-            if (_shift != null)
-                foreach (var m in _ctx.Shifts.Movements(_user, _shift.Id))
+            if (_cashShift != null)
+                foreach (var m in _ctx.Shifts.Movements(_user, _cashShift.Id))
                     Movements.Add($"{m.CreatedAt.ToLocalTime():dd.MM HH:mm} · {(m.Type == CashMovementType.CashIn ? "Внесение" : "Изъятие")} {m.Amount} · {m.Reason}");
 
             AllShifts.Clear();

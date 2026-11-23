@@ -32,7 +32,7 @@ namespace Notikikassa.Data.Tests
                 var q = new SaleQueryRepository(t.Db);
                 var refunds = new RefundService(new RefundRepository(t.Db), q, shifts, audit, clock);
                 var query = new SaleQueryService(q);
-                shiftSvc.Open(cashier, Money.Zero); shiftSvc.Open(owner, Money.Zero);
+                shiftSvc.Open(cashier, Money.Zero); // одна касса — одна смена
 
                 var cart = new Cart(); var item = catalogRepo.GetById(mouse); cart.Add(item); cart.SetQuantity(item.Id, 3);
                 cart.SetDiscountBasisPoints(1000); // 10 %

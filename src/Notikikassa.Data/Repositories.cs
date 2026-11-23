@@ -32,7 +32,7 @@ namespace Notikikassa.Data
     {
         private readonly Db _db;
         public UserRepository(Db db) { _db = db; }
-        private const string Cols = "id,name,login,password_hash,password_salt,role,is_active,created_at,updated_at";
+        private const string Cols = "id,name,login,password_hash,password_salt,role,is_active,created_at,updated_at,uid";
 
         public int CountUsers() { using (var c = _db.Open()) return (int)Sql.Scalar(c, "SELECT COUNT(*) FROM users"); }
         public bool OwnerExists() { using (var c = _db.Open()) return Sql.Scalar(c, "SELECT COUNT(*) FROM users WHERE role='owner'") > 0; }
@@ -80,7 +80,7 @@ namespace Notikikassa.Data
         {
             Id = r.GetInt64(0), Name = r.GetString(1), Login = r.GetString(2), PasswordHash = r.GetString(3), PasswordSalt = r.GetString(4),
             Role = r.GetString(5) == "owner" ? Role.Owner : Role.Cashier, IsActive = r.GetInt32(6) == 1,
-            CreatedAt = Db.ParseIso(r.GetValue(7)), UpdatedAt = Db.ParseIso(r.GetValue(8))
+            CreatedAt = Db.ParseIso(r.GetValue(7)), UpdatedAt = Db.ParseIso(r.GetValue(8)), Uid = Db.Str(r.GetValue(9))
         };
     }
 
@@ -120,7 +120,7 @@ namespace Notikikassa.Data
         {
             var list = new List<Category>();
             using (var c = _db.Open())
-            using (var cmd = Sql.Cmd(c, "SELECT id,name,sort_order,is_active,created_at FROM categories " + (includeInactive ? "" : "WHERE is_active=1 ") + "ORDER BY sort_order, name"))
+            using (var cmd = Sql.Cmd(c, "SELECT id,name,sort_order,is_active,created_at,uid FROM categories " + (includeInactive ? "" : "WHERE is_active=1 ") + "ORDER BY sort_order, name"))
             using (var r = cmd.ExecuteReader()) while (r.Read()) list.Add(Map(r));
             return list;
         }
@@ -128,7 +128,7 @@ namespace Notikikassa.Data
         public Category GetById(long id)
         {
             using (var c = _db.Open())
-            using (var cmd = Sql.Cmd(c, "SELECT id,name,sort_order,is_active,created_at FROM categories WHERE id=@id", "@id", id))
+            using (var cmd = Sql.Cmd(c, "SELECT id,name,sort_order,is_active,created_at,uid FROM categories WHERE id=@id", "@id", id))
             using (var r = cmd.ExecuteReader()) return r.Read() ? Map(r) : null;
         }
 
@@ -157,14 +157,14 @@ namespace Notikikassa.Data
         }
 
         private static Category Map(SQLiteDataReader r) => new Category
-        { Id = r.GetInt64(0), Name = r.GetString(1), SortOrder = r.GetInt32(2), IsActive = r.GetInt32(3) == 1, CreatedAt = Db.ParseIso(r.GetValue(4)) };
+        { Id = r.GetInt64(0), Name = r.GetString(1), SortOrder = r.GetInt32(2), IsActive = r.GetInt32(3) == 1, CreatedAt = Db.ParseIso(r.GetValue(4)), Uid = Db.Str(r.GetValue(5)) };
     }
 
     public class CatalogRepository : ICatalogRepository
     {
         private readonly Db _db;
         public CatalogRepository(Db db) { _db = db; }
-        private const string Cols = "id,type,category_id,name,description,sku,barcode,sale_price_minor,purchase_price_minor,image_path,is_active,created_at,updated_at";
+        private const string Cols = "id,type,category_id,name,description,sku,barcode,sale_price_minor,purchase_price_minor,image_path,is_active,created_at,updated_at,uid";
 
         public IList<CatalogItem> Search(string text, long? categoryId, bool includeInactive)
         {
@@ -231,7 +231,7 @@ namespace Notikikassa.Data
             Name = r.GetString(3), Description = Db.Str(r.GetValue(4)), Sku = Db.Str(r.GetValue(5)), Barcode = Db.Str(r.GetValue(6)),
             SalePrice = new Money(r.GetInt64(7)), PurchasePrice = r.IsDBNull(8) ? (Money?)null : new Money(r.GetInt64(8)),
             ImagePath = Db.Str(r.GetValue(9)), IsActive = r.GetInt32(10) == 1,
-            CreatedAt = Db.ParseIso(r.GetValue(11)), UpdatedAt = Db.ParseIso(r.GetValue(12))
+            CreatedAt = Db.ParseIso(r.GetValue(11)), UpdatedAt = Db.ParseIso(r.GetValue(12)), Uid = Db.Str(r.GetValue(13))
         };
     }
 }

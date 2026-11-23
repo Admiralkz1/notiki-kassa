@@ -74,6 +74,8 @@ namespace Notikikassa.Core.Abstractions
     {
         Shift GetOpenForUser(long userId);
         Shift GetById(long shiftId);
+        /// <summary>Открытые смены кассы (по правилу «одна касса — одна смена» не больше одной; несколько — только наследие прежней версии).</summary>
+        System.Collections.Generic.IList<Shift> ListOpen();
         /// <summary>Атомарно: проверяет, что у кассира нет открытой смены, сохраняет смену и аудит.</summary>
         long Insert(Shift shift, AuditRecord audit = null);
         /// <summary>

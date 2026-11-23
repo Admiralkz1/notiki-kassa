@@ -405,14 +405,14 @@
       <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Width="460" HorizontalAlignment="Left">
         <TextBlock Text="Смена" FontSize="24" FontWeight="Bold" Margin="0,0,0,8"/>
         <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Margin="0,0,0,16"/>
-        <TextBlock Text="{Binding AmountLabel}"/>
-        <TextBox Text="{Binding Amount, UpdateSourceTrigger=PropertyChanged}"/>
+        <TextBlock Text="{Binding AmountLabel}" Visibility="{Binding AmountVisibility}"/>
+        <TextBox Text="{Binding Amount, UpdateSourceTrigger=PropertyChanged}" Visibility="{Binding AmountVisibility}"/>
         <TextBlock Style="{StaticResource Err}" Text="{Binding Error}"/>
         <TextBlock Text="{Binding Result}" TextWrapping="Wrap" Margin="0,4,0,8"/>
         <Button Style="{StaticResource SuccessButton}" Content="Открыть смену" Command="{Binding OpenCommand}" Visibility="{Binding OpenVisibility}"/>
         <Button Style="{StaticResource DangerButton}" Content="Закрыть смену" Command="{Binding CloseCommand}" Visibility="{Binding CloseVisibility}"/>
 
-        <StackPanel Visibility="{Binding CloseVisibility}" Margin="0,16,0,0">
+        <StackPanel Visibility="{Binding MovementVisibility}" Margin="0,16,0,0">
           <TextBlock Text="Внесение и изъятие наличных" FontWeight="Bold" Margin="0,0,0,4"/>
           <TextBlock Text="Сумма, ₸"/><TextBox Text="{Binding MoveAmount, UpdateSourceTrigger=PropertyChanged}"/>
           <TextBlock Text="Основание"/><TextBox Text="{Binding MoveReason, UpdateSourceTrigger=PropertyChanged}"/>

@@ -34,7 +34,7 @@ namespace Notikikassa.Data.Tests
                 var shiftSvc = new ShiftService(shifts, audit, clock);
                 var q = new SaleQueryRepository(t.Db);
                 var refunds = new RefundService(new RefundRepository(t.Db), q, shifts, audit, clock);
-                shiftSvc.Open(cashier, Money.Zero); shiftSvc.Open(owner, Money.Zero);
+                shiftSvc.Open(cashier, Money.Zero); // одна касса — одна смена
 
                 Sale Sell(long item, int qty, PaymentMethod m)
                 {

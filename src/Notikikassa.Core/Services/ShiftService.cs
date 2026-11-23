@@ -23,6 +23,9 @@ namespace Notikikassa.Core.Services
             Permissions.Require(actor, Permission.CreateSale);
             if (openingCash.Minor < 0) throw new ValidationException("Начальная сумма не может быть отрицательной.");
             if (_shifts.GetOpenForUser(actor.Id) != null) throw new ValidationException("Смена уже открыта.");
+            // Одна касса (денежный ящик) — одна открытая смена (решение Р5). Владелец, чтобы продавать сам,
+            // сначала закрывает смену кассира и открывает свою (Р20).
+            if (_shifts.ListOpen().Count > 0) throw new ValidationException("На кассе уже открыта смена другого сотрудника. Сначала её нужно закрыть.");
             var now = _clock.UtcNow;
             var s = new Shift { CashierId = actor.Id, OpeningAmount = openingCash, OpenedAt = now, Status = ShiftStatus.Open };
             // Репозиторий повторно проверяет отсутствие открытой смены внутри транзакции и пишет аудит в ней же.
@@ -52,7 +55,7 @@ namespace Notikikassa.Core.Services
             reason = (reason ?? "").Trim();
             if (amount.Minor <= 0) throw new ValidationException("Сумма должна быть больше нуля.");
             if (reason.Length == 0) throw new ValidationException("Укажите основание.");
-            var shift = _shifts.GetOpenForUser(actor.Id) ?? throw new ValidationException("Откройте смену.");
+            var shift = CurrentForCashOperations(actor) ?? throw new ValidationException("Откройте смену.");
             if (type == CashMovementType.CashOut && Expected(shift).Minor < amount.Minor)
                 throw new ValidationException("В кассе недостаточно наличных для изъятия этой суммы.");
             var now = _clock.UtcNow;
@@ -63,6 +66,24 @@ namespace Notikikassa.Core.Services
                 UserId = actor.Id, Action = type == CashMovementType.CashIn ? "cash_in" : "cash_out", EntityType = "shift", EntityId = shift.Id, CreatedAt = now
             });
             return m;
+        }
+
+        /// <summary>
+        /// Смена, в которую пишутся наличные операции этого пользователя (внесение, изъятие, возврат):
+        /// его собственная открытая смена, а для владельца без своей смены — текущая смена кассы (Р20:
+        /// владелец делает возвраты и движения наличных в смене кассира, исполнителем записывается он сам).
+        /// null — открытой смены нет. Если от прежней версии осталось несколько открытых смен, владелец без своей
+        /// смены получает понятный отказ: выбрать смену за него нельзя.
+        /// </summary>
+        public Shift CurrentForCashOperations(User actor)
+        {
+            Permissions.Require(actor, Permission.CreateSale);
+            var own = _shifts.GetOpenForUser(actor.Id);
+            if (own != null || !Permissions.Has(actor, Permission.ManageShifts)) return own;
+            var open = _shifts.ListOpen();
+            if (open.Count > 1)
+                throw new ValidationException("На кассе открыто несколько смен (осталось от прежней версии программы). Закройте лишние смены в разделе «Смена».");
+            return open.Count == 1 ? open[0] : null;
         }
 
         public System.Collections.Generic.IList<CashMovement> Movements(User actor, long shiftId)

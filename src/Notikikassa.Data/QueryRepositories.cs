@@ -5,6 +5,7 @@ using Notikikassa.Core;
 using Notikikassa.Core.Abstractions;
 using Notikikassa.Core.Domain;
 using Notikikassa.Core.Services;
+using Newtonsoft.Json.Linq;
 
 namespace Notikikassa.Data
 {
@@ -61,7 +62,7 @@ namespace Notikikassa.Data
             using (var c = _db.Open())
             {
                 SaleDetails d;
-                using (var cmd = Sql.Cmd(c, @"SELECT s.id,s.sale_number,s.cashier_id,s.shift_id,s.subtotal_minor,s.total_minor,s.payment_method,s.created_at,s.completed_at,u.name,s.discount_percent_bp,s.discount_minor
+                using (var cmd = Sql.Cmd(c, @"SELECT s.id,s.sale_number,s.cashier_id,s.shift_id,s.subtotal_minor,s.total_minor,s.payment_method,s.created_at,s.completed_at,u.name,s.discount_percent_bp,s.discount_minor,s.uid
                                               FROM sales s JOIN users u ON u.id = s.cashier_id WHERE s.id=@id", "@id", saleId))
                 using (var r = cmd.ExecuteReader())
                 {
@@ -74,13 +75,13 @@ namespace Notikikassa.Data
                             Id = r.GetInt64(0), SaleNumber = r.GetString(1), CashierId = r.GetInt64(2), ShiftId = r.GetInt64(3),
                             Subtotal = new Money(r.GetInt64(4)), Total = new Money(r.GetInt64(5)), PaymentMethod = SaleRepository.ParseMethod(r.GetString(6)),
                             CreatedAt = Db.ParseIso(r.GetValue(7)), CompletedAt = Db.ParseIso(r.GetValue(8)),
-                            DiscountBasisPoints = r.GetInt32(10), Discount = new Money(r.GetInt64(11))
+                            DiscountBasisPoints = r.GetInt32(10), Discount = new Money(r.GetInt64(11)), Uid = Db.Str(r.GetValue(12))
                         }
                     };
                 }
 
                 using (var cmd = Sql.Cmd(c, @"SELECT si.id,si.catalog_item_id,si.item_name_snapshot,si.item_type_snapshot,si.sku_snapshot,si.quantity,si.unit_price_minor,si.unit_cost_minor,si.line_total_minor,
-                                                     COALESCE((SELECT SUM(ri.quantity) FROM refund_items ri WHERE ri.sale_item_id = si.id), 0)
+                                                     COALESCE((SELECT SUM(ri.quantity) FROM refund_items ri WHERE ri.sale_item_id = si.id), 0), si.uid
                                               FROM sale_items si WHERE si.sale_id=@id ORDER BY si.id", "@id", saleId))
                 using (var r = cmd.ExecuteReader())
                     while (r.Read())
@@ -91,19 +92,19 @@ namespace Notikikassa.Data
                                 Id = r.GetInt64(0), SaleId = saleId, CatalogItemId = r.GetInt64(1), ItemNameSnapshot = r.GetString(2),
                                 ItemTypeSnapshot = r.GetString(3) == "service" ? ItemType.Service : ItemType.Product, SkuSnapshot = Db.Str(r.GetValue(4)),
                                 Quantity = r.GetInt32(5), UnitPrice = new Money(r.GetInt64(6)), UnitCost = r.IsDBNull(7) ? (Money?)null : new Money(r.GetInt64(7)),
-                                LineTotal = new Money(r.GetInt64(8))
+                                LineTotal = new Money(r.GetInt64(8)), Uid = Db.Str(r.GetValue(10))
                             },
                             RefundedQuantity = r.GetInt32(9)
                         });
 
-                using (var cmd = Sql.Cmd(c, "SELECT id,user_id,shift_id,reason,amount_minor,payment_method,created_at FROM refunds WHERE original_sale_id=@id ORDER BY created_at,id", "@id", saleId))
+                using (var cmd = Sql.Cmd(c, "SELECT id,user_id,shift_id,reason,amount_minor,payment_method,created_at,uid FROM refunds WHERE original_sale_id=@id ORDER BY created_at,id", "@id", saleId))
                 using (var r = cmd.ExecuteReader())
                     while (r.Read())
                         d.Refunds.Add(new Refund
                         {
                             Id = r.GetInt64(0), OriginalSaleId = saleId, UserId = r.GetInt64(1), ShiftId = r.IsDBNull(2) ? (long?)null : r.GetInt64(2),
                             Reason = r.GetString(3), Amount = new Money(r.GetInt64(4)), PaymentMethod = SaleRepository.ParseMethod(r.GetString(5)),
-                            CreatedAt = Db.ParseIso(r.GetValue(6))
+                            CreatedAt = Db.ParseIso(r.GetValue(6)), Uid = Db.Str(r.GetValue(7))
                         });
                 return d;
             }
@@ -112,6 +113,31 @@ namespace Notikikassa.Data
 
     public class RefundRepository : IRefundRepository
     {
+        private static void EnqueueRefundEvent(SQLiteConnection c, Refund refund)
+        {
+            var userUid = OutboxWriter.Uid(c, "users", refund.UserId);
+            var items = new JArray();
+            foreach (var i in refund.Items)
+                items.Add(new JObject
+                {
+                    ["item_uid"] = i.Uid,
+                    ["sale_item_uid"] = OutboxWriter.Uid(c, "sale_items", i.SaleItemId),
+                    ["quantity"] = i.Quantity,
+                    ["amount"] = i.Amount.Minor
+                });
+            OutboxWriter.Enqueue(c, SyncEventTypes.RefundCreated, refund.Uid, userUid, refund.CreatedAt, new JObject
+            {
+                ["refund_uid"] = refund.Uid,
+                ["original_sale_uid"] = OutboxWriter.Uid(c, "sales", refund.OriginalSaleId),
+                ["user_uid"] = userUid,
+                ["shift_uid"] = OutboxWriter.Uid(c, "kassa_shifts", refund.ShiftId),
+                ["reason"] = refund.Reason,
+                ["amount"] = refund.Amount.Minor,
+                ["payment_method"] = SaleRepository.Method(refund.PaymentMethod),
+                ["items"] = items
+            });
+        }
+
         private readonly Db _db;
         public RefundRepository(Db db) { _db = db; }
 
@@ -125,6 +151,10 @@ namespace Notikikassa.Data
                 using (var begin = Sql.Cmd(c, "BEGIN IMMEDIATE")) begin.ExecuteNonQuery();
                 try
                 {
+                    // Смена возврата (если указана) должна быть открыта в момент записи.
+                    if (refund.ShiftId.HasValue && Sql.Scalar(c, "SELECT COUNT(*) FROM kassa_shifts WHERE id=@s AND status='open'", "@s", refund.ShiftId.Value) != 1)
+                        throw new ValidationException("Смена кассы закрыта. Откройте смену и повторите возврат.");
+
                     foreach (var i in refund.Items)
                     {
                         var sold = Sql.Scalar(c, "SELECT COALESCE((SELECT quantity FROM sale_items WHERE id=@i AND sale_id=@s), -1)", "@i", i.SaleItemId, "@s", refund.OriginalSaleId);
@@ -149,6 +179,7 @@ namespace Notikikassa.Data
                         i.RefundId = refund.Id;
                     }
                     AuditWriter.Write(c, audit, refund.Id); // в той же транзакции
+                    EnqueueRefundEvent(c, refund);
                     using (var commit = Sql.Cmd(c, "COMMIT")) commit.ExecuteNonQuery();
                 }
                 catch

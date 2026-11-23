@@ -90,7 +90,7 @@ namespace Notikikassa.Core.Tests
         [Fact]
         public void Reason_is_required()
         {
-            Shifts().Open(_cashier, Money.Zero); Shifts().Open(_owner, Money.Zero);
+            Shifts().Open(_cashier, Money.Zero); // одна касса — одна смена: владелец возвращает в смене кассира
             var sale = Sell(_cashier, 1, PaymentMethod.Cash);
             Assert.Throws<ValidationException>(() => Refunds().RefundFull(_owner, sale.Id, "  "));
         }
@@ -98,7 +98,7 @@ namespace Notikikassa.Core.Tests
         [Fact]
         public void Partial_then_more_within_limit_then_over_limit_rejected()
         {
-            Shifts().Open(_cashier, Money.Zero); Shifts().Open(_owner, Money.Zero);
+            Shifts().Open(_cashier, Money.Zero); // одна касса — одна смена: владелец возвращает в смене кассира
             var sale = Sell(_cashier, 3, PaymentMethod.KaspiTransfer);
             var itemId = sale.Items[0].Id;
             Refunds().Refund(_owner, sale.Id, new[] { new RefundLineRequest { SaleItemId = itemId, Quantity = 1 } }, "брак");
@@ -115,7 +115,7 @@ namespace Notikikassa.Core.Tests
         [Fact]
         public void Duplicate_lines_are_summed_before_limit_check()
         {
-            Shifts().Open(_cashier, Money.Zero); Shifts().Open(_owner, Money.Zero);
+            Shifts().Open(_cashier, Money.Zero); // одна касса — одна смена: владелец возвращает в смене кассира
             var sale = Sell(_cashier, 2, PaymentMethod.KaspiTransfer);
             var id = sale.Items[0].Id;
             Assert.Throws<ValidationException>(() => Refunds().Refund(_owner, sale.Id,
@@ -140,14 +140,23 @@ namespace Notikikassa.Core.Tests
         }
 
         [Fact]
-        public void Cash_refund_requires_owner_open_shift_but_card_refund_does_not()
+        public void Cash_refund_requires_an_open_shift_on_the_terminal_but_card_refund_does_not()
         {
-            Shifts().Open(_cashier, Money.Zero);
+            var shift = Shifts().Open(_cashier, Money.Zero);
             var cash = Sell(_cashier, 1, PaymentMethod.Cash);
             var card = Sell(_cashier, 1, PaymentMethod.KaspiTransfer);
-            Assert.Throws<ValidationException>(() => Refunds().RefundFull(_owner, cash.Id, "брак"));
+            Shifts().Close(_cashier, Money.FromTenge(5000));
+            Assert.Throws<ValidationException>(() => Refunds().RefundFull(_owner, cash.Id, "брак")); // смены на кассе нет
             var r = Refunds().RefundFull(_owner, card.Id, "брак");
             Assert.Null(r.ShiftId);
+        }
+
+        [Fact]
+        public void Owner_cannot_open_own_shift_while_cashiers_shift_is_open()
+        {
+            Shifts().Open(_cashier, Money.Zero);
+            Assert.Throws<ValidationException>(() => Shifts().Open(_owner, Money.Zero));
+            Assert.Throws<ValidationException>(() => Shifts().Open(_cashier2, Money.Zero));
         }
 
         // ---- наличные в смене ----
@@ -155,17 +164,23 @@ namespace Notikikassa.Core.Tests
         public void Expected_cash_formula_includes_movements_and_cash_refunds()
         {
             var shiftC = Shifts().Open(_cashier, Money.FromTenge(10000));
-            Shifts().Open(_owner, Money.FromTenge(1000));
             var cash = Sell(_cashier, 3, PaymentMethod.Cash);   // +15 000 в смене кассира
             Sell(_cashier, 2, PaymentMethod.KaspiTransfer);              // не наличные
             Shifts().CashIn(_cashier, Money.FromTenge(2000), "размен");
             Shifts().CashOut(_cashier, Money.FromTenge(500), "инкассация");
             Assert.Equal(Money.FromTenge(26500), Shifts().Expected(shiftC));
 
-            // Возврат наличными проводит владелец в СВОЕЙ смене и уменьшает наличные именно её.
-            Refunds().Refund(_owner, cash.Id, new[] { new RefundLineRequest { SaleItemId = cash.Items[0].Id, Quantity = 1 } }, "брак");
-            Assert.Equal(Money.FromTenge(26500), Shifts().Expected(shiftC));
-            Assert.Equal(Money.FromTenge(1000 - 5000), Shifts().Expected(_shifts.GetOpenForUser(_owner.Id)));
+            // Возврат наличными владелец проводит в ТЕКУЩЕЙ смене кассы (кассира): деньги уходят из того же ящика (Р20).
+            var r = Refunds().Refund(_owner, cash.Id, new[] { new RefundLineRequest { SaleItemId = cash.Items[0].Id, Quantity = 1 } }, "брак");
+            Assert.Equal(shiftC.Id, r.ShiftId);
+            Assert.Equal(_owner.Id, r.UserId); // исполнитель — владелец
+            Assert.Equal(Money.FromTenge(21500), Shifts().Expected(shiftC));
+
+            // Изъятие владельца тоже идёт в смену кассы, исполнитель — владелец.
+            var m = Shifts().CashOut(_owner, Money.FromTenge(1500), "инкассация владельцем");
+            Assert.Equal(shiftC.Id, m.ShiftId);
+            Assert.Equal(_owner.Id, m.UserId);
+            Assert.Equal(Money.FromTenge(20000), Shifts().Expected(shiftC));
         }
 
         [Fact]
@@ -191,9 +206,10 @@ namespace Notikikassa.Core.Tests
         public void Cashier_sees_movements_only_of_own_open_shift_owner_sees_all()
         {
             var sc = Shifts().Open(_cashier, Money.Zero);
+            Shifts().Close(_cashier, Money.Zero);
             var so = Shifts().Open(_owner, Money.Zero);
-            Assert.Empty(Shifts().Movements(_cashier, sc.Id));
             Assert.Throws<AccessDeniedException>(() => Shifts().Movements(_cashier, so.Id));
+            Assert.Throws<AccessDeniedException>(() => Shifts().Movements(_cashier, sc.Id)); // своя, но уже закрытая
             Assert.Empty(Shifts().Movements(_owner, sc.Id));
             Assert.Throws<AccessDeniedException>(() => Shifts().ListAll(_cashier));
             Assert.Equal(2, Shifts().ListAll(_owner).Count);
@@ -203,8 +219,10 @@ namespace Notikikassa.Core.Tests
         [Fact]
         public void Cashier_sees_only_own_sales_and_cannot_open_foreign_details()
         {
-            Shifts().Open(_cashier, Money.Zero); Shifts().Open(_cashier2, Money.Zero);
+            Shifts().Open(_cashier, Money.Zero);
             var mine = Sell(_cashier, 1, PaymentMethod.Cash);
+            Shifts().Close(_cashier, Money.FromTenge(5000)); // кассиры работают последовательно
+            Shifts().Open(_cashier2, Money.Zero);
             var foreign = Sell(_cashier2, 1, PaymentMethod.Cash);
 
             var list = Query().Search(_cashier, new SaleFilter { CashierId = _cashier2.Id }); // попытка подставить чужого

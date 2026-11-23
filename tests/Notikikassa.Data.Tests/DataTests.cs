@@ -35,8 +35,9 @@ namespace Notikikassa.Data.Tests
             using (var t = new TempDb())
             {
                 var m = new MigrationRunner(t.Db);
-                Assert.Equal(8, m.Migrate());
-                Assert.Equal(8, m.Migrate());
+                Assert.Equal(m.LatestVersion, m.Migrate());
+                Assert.Equal(m.LatestVersion, m.Migrate()); // повторный запуск ничего не меняет
+                Assert.True(m.LatestVersion >= 10);
                 Assert.True(m.IntegrityOk());
             }
         }
@@ -188,7 +189,7 @@ ALTER TABLE parent_new RENAME TO parent;";
                 Run(t.Db, "INSERT INTO refund_items(refund_id,sale_item_id,quantity,amount_minor) VALUES(1,1,1,500000)");
                 var uidsBefore = Count(t.Db, "SELECT COUNT(DISTINCT uid) FROM sales");
 
-                Assert.Equal(8, all.Migrate());
+                Assert.Equal(all.LatestVersion, all.Migrate()); // 008 и все последующие применились
 
                 Assert.Equal(2, Count(t.Db, "SELECT COUNT(*) FROM sales")); Assert.Equal(1, Count(t.Db, "SELECT COUNT(*) FROM refunds"));
                 Assert.Equal(1, Count(t.Db, "SELECT COUNT(*) FROM sales WHERE payment_method='card'"));      // старое значение читается
@@ -196,6 +197,29 @@ ALTER TABLE parent_new RENAME TO parent;";
                 Run(t.Db, "INSERT INTO sales(sale_number,cashier_id,shift_id,subtotal_minor,total_minor,payment_method,status,created_at,completed_at) VALUES('S3',1,1,1,1,'kaspi','completed','t','t'),('S4',1,1,1,1,'qr','completed','t','t')");
                 Assert.Throws<SQLiteException>(() => Run(t.Db, "INSERT INTO sales(sale_number,cashier_id,shift_id,subtotal_minor,total_minor,payment_method,status,created_at,completed_at) VALUES('S5',1,1,1,1,'bitcoin','completed','t','t')"));
                 Assert.Throws<SQLiteException>(() => Run(t.Db, "INSERT INTO sale_items(sale_id,catalog_item_id,item_name_snapshot,item_type_snapshot,quantity,unit_price_minor,line_total_minor) VALUES(999,1,'x','product',1,1,1)"));
+                Assert.True(all.IntegrityOk());
+            }
+        }
+
+        [Fact]
+        public void Real_migrations_009_010_apply_to_a_base_with_two_open_shifts_and_start_the_outbox()
+        {
+            using (var t = new TempDb())
+            {
+                // База версии 8 (прежняя программа): две смены открыты одновременно.
+                new MigrationRunner(t.Db, ReadEmbedded(typeof(MigrationRunner).Assembly, 8)).Migrate();
+                Run(t.Db, "INSERT INTO users(name,login,password_hash,password_salt,role,is_active,created_at,updated_at) VALUES('o','o','h','s','owner',1,'t','t'),('c','c','h','s','cashier',1,'t','t')");
+                Run(t.Db, "INSERT INTO kassa_shifts(cashier_id,opening_amount_minor,opened_at,status) VALUES(1,0,'t','open'),(2,0,'t','open')");
+
+                var all = new MigrationRunner(t.Db);
+                Assert.Equal(all.LatestVersion, all.Migrate());       // обновление не падает на «грязных» данных
+                Assert.Equal(2, Count(t.Db, "SELECT COUNT(*) FROM kassa_shifts WHERE status='open'"));
+                Assert.Equal(0, Count(t.Db, "SELECT COUNT(*) FROM sync_outbox"));
+                Assert.Equal(0, Count(t.Db, "SELECT CAST(value AS INTEGER) FROM app_meta WHERE key='outbox_last_seq'"));
+                // Лишняя смена закрывается; новую смену второго сотрудника не даёт открыть уже триггер (его прежняя смена закрыта).
+                Run(t.Db, "UPDATE kassa_shifts SET status='closed', closed_at='t', expected_closing_amount_minor=0, actual_closing_amount_minor=0, difference_minor=0 WHERE id=2");
+                Assert.Throws<SQLiteException>(() => Run(t.Db, "INSERT INTO kassa_shifts(cashier_id,opening_amount_minor,opened_at,status) VALUES(2,0,'t','open')"));
+                Assert.Throws<SQLiteException>(() => Run(t.Db, "UPDATE kassa_shifts SET status='open' WHERE id=2"));
                 Assert.True(all.IntegrityOk());
             }
         }
