@@ -1,0 +1,39 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Restore
+        run: dotnet restore Notikikassa.sln
+      - name: Build (Release)
+        run: dotnet build Notikikassa.sln -c Release --no-restore
+      - name: Core tests
+        run: dotnet test tests/Notikikassa.Core.Tests -c Release --no-build
+      - name: Data tests (SQLite, net48 x86)
+        run: dotnet test tests/Notikikassa.Data.Tests -c Release --no-build
+      - name: Package app
+        run: Compress-Archive -Path src/Notikikassa.Desktop/bin/Release/net48/* -DestinationPath Notikikassa-portable.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Notikikassa-portable
+          path: Notikikassa-portable.zip
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+      - name: Build installer
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc "/DAppVersion=1.0.0" installer\Notikikassa.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed: $LASTEXITCODE" }
+          if (-not (Test-Path dist\Notikikassa-Setup.exe)) { throw "Notikikassa-Setup.exe not produced" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Notikikassa-Setup
+          path: dist/Notikikassa-Setup.exe

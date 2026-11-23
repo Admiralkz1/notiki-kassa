@@ -1,0 +1,69 @@
+using Notikikassa.Core;
+using Notikikassa.Core.Domain;
+using Notikikassa.Core.Security;
+using Notikikassa.Core.Services;
+using Xunit;
+
+namespace Notikikassa.Core.Tests
+{
+    /// <summary>Ревью PR #1: В-2 (смена отключённого кассира), С-4 (слепой пересчёт).</summary>
+    public class ShiftOwnerTests
+    {
+        private readonly FakeClock _clock = new FakeClock();
+        private readonly FakeAudit _audit = new FakeAudit();
+        private readonly FakeUsers _users = new FakeUsers();
+        private readonly FakeShifts _shifts = new FakeShifts();
+        private readonly User _owner, _cashier;
+
+        public ShiftOwnerTests()
+        {
+            _owner = new AuthService(_users, _audit, _clock, new LoginThrottle(_clock), 100).CreateOwner("Владелец", "owner", "1234");
+            _cashier = Users().CreateCashier(_owner, "Айдар", "aidar", "5678");
+        }
+
+        private UserService Users() => new UserService(_users, _audit, _clock, 100, _shifts);
+        private ShiftService Shifts() => new ShiftService(_shifts, _audit, _clock);
+
+        [Fact]
+        public void Owner_closes_shift_of_cashier_and_shift_stays_cashiers()
+        {
+            var shift = Shifts().Open(_cashier, Money.FromTenge(2000));
+            var closed = Shifts().CloseShiftOf(_owner, shift.Id, Money.FromTenge(1900));
+            Assert.Equal(ShiftStatus.Closed, closed.Status);
+            Assert.Equal(_cashier.Id, closed.CashierId);
+            Assert.Equal(Money.FromTenge(-100), closed.Difference);
+        }
+
+        [Fact]
+        public void Cashier_cannot_close_someone_elses_shift()
+        {
+            var shift = Shifts().Open(_owner, Money.Zero);
+            Assert.Throws<AccessDeniedException>(() => Shifts().CloseShiftOf(_cashier, shift.Id, Money.Zero));
+        }
+
+        [Fact]
+        public void Closed_shift_cannot_be_closed_again_by_owner()
+        {
+            var shift = Shifts().Open(_cashier, Money.Zero);
+            Shifts().CloseShiftOf(_owner, shift.Id, Money.Zero);
+            Assert.Throws<ValidationException>(() => Shifts().CloseShiftOf(_owner, shift.Id, Money.Zero));
+        }
+
+        [Fact]
+        public void Cashier_with_open_shift_cannot_be_disabled_until_shift_is_closed()
+        {
+            var shift = Shifts().Open(_cashier, Money.Zero);
+            Assert.Throws<ValidationException>(() => Users().SetActive(_owner, _cashier.Id, false));
+            Shifts().CloseShiftOf(_owner, shift.Id, Money.Zero);
+            Users().SetActive(_owner, _cashier.Id, false);
+            Assert.False(_users.GetById(_cashier.Id).IsActive);
+        }
+
+        [Fact]
+        public void Only_owner_sees_expected_cash_before_closing()
+        {
+            Assert.True(ShiftService.CanSeeExpectedBeforeClose(_owner));
+            Assert.False(ShiftService.CanSeeExpectedBeforeClose(_cashier));
+        }
+    }
+}

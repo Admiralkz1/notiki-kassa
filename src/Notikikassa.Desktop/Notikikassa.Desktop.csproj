@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x86</PlatformTarget>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Notikikassa.Desktop</RootNamespace>
+    <AssemblyName>Notikikassa</AssemblyName>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets\favicon-32.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="OxyPlot.Wpf" Version="2.1.2" />
+    <Reference Include="System.Windows.Forms" />
+    <ProjectReference Include="..\Notikikassa.Core\Notikikassa.Core.csproj" />
+    <ProjectReference Include="..\Notikikassa.Data\Notikikassa.Data.csproj" />
+  </ItemGroup>
+</Project>
