@@ -27,6 +27,22 @@ namespace Notikikassa.Data
     {
         public string SafetyBackupPath { get; set; }
         public string Note { get; set; }
+        /// <summary>База уже заменена — программу нужно перезапустить, даже если остальные шаги дали предупреждения.</summary>
+        public bool DatabaseReplaced { get; set; }
+        public List<string> Warnings { get; } = new List<string>();
+        public bool IsPartial => Warnings.Count > 0;
+    }
+
+    /// <summary>Что будет потеряно при восстановлении: показывается владельцу до подтверждения.</summary>
+    public class RestorePreview
+    {
+        public DateTime? BackupCreatedUtc { get; set; }
+        public long SalesAfter { get; set; }
+        public long SalesAfterTotalMinor { get; set; }
+        public long RefundsAfter { get; set; }
+        public long MovementsAfter { get; set; }
+        public long OpenShifts { get; set; }
+        public bool CurrentUnreadable { get; set; }
     }
 
     public class BackupService
@@ -205,18 +221,63 @@ namespace Notikikassa.Data
         }
 
         /// <summary>Только проверка копии (без изменений), например перед показом подтверждения.</summary>
-        public void Validate(string zipPath)
+        public void Validate(string zipPath) => Preview(zipPath);
+
+        /// <summary>
+        /// Проверяет копию и показывает, что будет потеряно: дата копии и операции текущей базы, совершённые после неё,
+        /// а также открытые смены. Ничего не меняет.
+        /// </summary>
+        public RestorePreview Preview(string zipPath)
         {
             var work = Path.Combine(_paths.Temp, Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(work);
-            try { ExtractAndValidate(zipPath, work); } finally { TryDeleteDirectory(work); }
+            try
+            {
+                ExtractAndValidate(zipPath, work);
+                var preview = new RestorePreview();
+                var manifest = IniText.Parse(File.ReadAllText(Path.Combine(work, ManifestEntry), Encoding.UTF8));
+                if (manifest.TryGetValue("CreatedUtc", out var created)
+                    && DateTime.TryParse(created, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var utc))
+                    preview.BackupCreatedUtc = utc;
+                if (File.Exists(_paths.DbFile))
+                {
+                    try
+                    {
+                        using (var c = _db.Open())
+                        {
+                            var since = Db.Iso(preview.BackupCreatedUtc ?? DateTime.MinValue.ToUniversalTime());
+                            preview.SalesAfter = Count(c, "SELECT COUNT(*) FROM sales WHERE created_at > @t", since);
+                            preview.SalesAfterTotalMinor = Count(c, "SELECT COALESCE(SUM(total_minor),0) FROM sales WHERE created_at > @t", since);
+                            preview.RefundsAfter = Count(c, "SELECT COUNT(*) FROM refunds WHERE created_at > @t", since);
+                            preview.MovementsAfter = Count(c, "SELECT COUNT(*) FROM kassa_movements WHERE created_at > @t", since);
+                            preview.OpenShifts = Count(c, "SELECT COUNT(*) FROM kassa_shifts WHERE status='open'", null);
+                        }
+                    }
+                    catch (SQLiteException) { preview.CurrentUnreadable = true; } // текущая база повреждена — считать нечего
+                }
+                return preview;
+            }
+            finally { TryDeleteDirectory(work); }
+        }
+
+        private static long Count(SQLiteConnection c, string sql, string since)
+        {
+            using (var cmd = c.CreateCommand())
+            {
+                cmd.CommandText = sql;
+                if (since != null) cmd.Parameters.AddWithValue("@t", since);
+                return Convert.ToInt64(cmd.ExecuteScalar());
+            }
         }
 
         /// <summary>
-        /// Восстановление: проверка копии → страховочная копия текущих данных → замена базы и фото.
+        /// Восстановление: проверка копии → страховочная копия текущих данных → замена базы → фото → настройки.
+        /// База заменяется атомарно (File.Replace): после сбоя на диске остаётся либо старая, либо новая база, но не «никакой».
+        /// Если сбой случился ПОСЛЕ замены базы, исключение не бросается: результат помечается как частичный,
+        /// и программу всё равно нужно перезапустить (база уже новая).
         /// После вызова приложение нужно перезапустить (миграции доведут старую схему до текущей при старте).
         /// </summary>
-        public RestoreResult Restore(string zipPath)
+        public RestoreResult Restore(string zipPath, long? actorUserId = null)
         {
             Directory.CreateDirectory(_paths.Temp);
             var work = Path.Combine(_paths.Temp, Guid.NewGuid().ToString("N"));
@@ -236,33 +297,121 @@ namespace Notikikassa.Data
                         var aside = Path.Combine(_paths.Backups, "corrupt_" + _clock.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".db");
                         SQLiteConnection.ClearAllPools();
                         File.Copy(_paths.DbFile, aside, true);
+                        foreach (var suffix in new[] { "-wal", "-shm" })
+                            if (File.Exists(_paths.DbFile + suffix)) File.Copy(_paths.DbFile + suffix, aside + suffix, true);
                         result.SafetyBackupPath = aside;
                         result.Note = "Текущая база была повреждена; её файл сохранён отдельно.";
                     }
                 }
 
-                SQLiteConnection.ClearAllPools();
-                GC.Collect(); GC.WaitForPendingFinalizers();
-                var staged = _paths.DbFile + ".restore";
-                File.Copy(newDb, staged, true);
-                foreach (var suffix in new[] { "-wal", "-shm" }) { var f = _paths.DbFile + suffix; if (File.Exists(f)) File.Delete(f); }
-                if (File.Exists(_paths.DbFile)) File.Delete(_paths.DbFile);
-                File.Move(staged, _paths.DbFile);
+                ReplaceDatabase(newDb);
+                result.DatabaseReplaced = true;
 
-                RestoreImages(work);
-                RestoreSettings(work);
+                // Дальше база уже новая: любые ошибки — «восстановлено частично», а не «не выполнено».
+                try { RestoreImages(work); }
+                catch (Exception ex) { result.Warnings.Add("Фотографии товаров восстановлены не полностью: " + ex.Message); }
+                try { RestoreSettings(work); }
+                catch (Exception ex) { result.Warnings.Add("Настройки не восстановлены: " + ex.Message); }
+                try { WriteRestoreAudit(actorUserId, zipPath); }
+                catch (Exception ex) { result.Warnings.Add("Запись о восстановлении в журнал не сделана: " + ex.Message); }
                 return result;
             }
             finally { TryDeleteDirectory(work); }
         }
 
+        /// <summary>Имя подготовленного файла новой базы (виден при запуске, если восстановление прервалось до замены).</summary>
+        public string StagedDbFile => _paths.DbFile + ".restore";
+
+        private void ReplaceDatabase(string newDb)
+        {
+            // 1) Сливаем журнал WAL текущей базы в основной файл: после замены старый -wal не должен лечь поверх новой базы,
+            //    а удалять его без слияния нельзя — там могут быть последние операции (они уже есть и в страховочной копии).
+            if (File.Exists(_paths.DbFile))
+            {
+                try
+                {
+                    using (var c = _db.Open())
+                    using (var cmd = c.CreateCommand()) { cmd.CommandText = "PRAGMA wal_checkpoint(TRUNCATE)"; cmd.ExecuteScalar(); }
+                }
+                catch (SQLiteException) { /* повреждённая база: её файлы уже сохранены отдельно */ }
+            }
+            SQLiteConnection.ClearAllPools();
+            GC.Collect(); GC.WaitForPendingFinalizers();
+
+            // 2) Новая база рядом, целиком и с проверкой — до того как трогать текущую.
+            var staged = StagedDbFile;
+            File.Copy(newDb, staged, true);
+            using (var c = new SQLiteConnection("Data Source=" + staged + ";Read Only=True"))
+            {
+                c.Open();
+                if (!IntegrityOk(c)) throw new InvalidOperationException("Подготовленная копия базы не прошла проверку целостности. Текущие данные не изменены.");
+            }
+            SQLiteConnection.ClearAllPools();
+
+            // 3) Журналы старой базы после слияния пусты; удаляем их, чтобы они не применились к новой базе.
+            foreach (var suffix in new[] { "-wal", "-shm" }) { var f = _paths.DbFile + suffix; if (File.Exists(f)) File.Delete(f); }
+
+            // 4) Атомарная замена: File.Replace переименовывает на том же томе; старая база остаётся как .replaced до следующего восстановления.
+            if (File.Exists(_paths.DbFile))
+            {
+                var replaced = _paths.DbFile + ".replaced";
+                if (File.Exists(replaced)) File.Delete(replaced);
+                File.Replace(staged, _paths.DbFile, replaced);
+            }
+            else File.Move(staged, _paths.DbFile);
+        }
+
+        /// <summary>
+        /// Прерванное восстановление: рабочей базы нет, а подготовленная (.restore) есть и цела. Возвращает true, если файл можно
+        /// безопасно поставить на место рабочей базы. Только проверка; замену делает CompleteInterruptedRestore.
+        /// </summary>
+        public bool HasValidStagedDatabase()
+        {
+            if (File.Exists(_paths.DbFile) || !File.Exists(StagedDbFile)) return false;
+            try
+            {
+                using (var c = new SQLiteConnection("Data Source=" + StagedDbFile + ";Read Only=True"))
+                { c.Open(); return IntegrityOk(c); }
+            }
+            catch (SQLiteException) { return false; }
+            finally { SQLiteConnection.ClearAllPools(); }
+        }
+
+        public void CompleteInterruptedRestore()
+        {
+            if (!HasValidStagedDatabase()) throw new ValidationException("Подготовленная база не найдена или повреждена.");
+            File.Move(StagedDbFile, _paths.DbFile);
+        }
+
+        private void WriteRestoreAudit(long? actorUserId, string zipPath)
+        {
+            // Восстановленная база может быть старой схемы, но audit_log есть с первой миграции и колонки не менялись.
+            using (var c = _db.Open())
+            using (var cmd = c.CreateCommand())
+            {
+                cmd.CommandText = "INSERT INTO audit_log(user_id,action,entity_type,entity_id,created_at) VALUES(NULL,'backup_restored','backup',NULL,@c)";
+                cmd.Parameters.AddWithValue("@c", Db.Iso(_clock.UtcNow));
+                cmd.ExecuteNonQuery();
+            }
+            SQLiteConnection.ClearAllPools();
+        }
+
         private void RestoreImages(string workDir)
         {
+            // Фото готовятся в отдельной папке и подменяются целиком: при ошибке копирования текущие фото не удаляются.
             var src = Path.Combine(workDir, "Images", "Products");
-            Directory.CreateDirectory(_paths.ProductImages);
-            foreach (var f in Directory.GetFiles(_paths.ProductImages)) File.Delete(f);
+            var target = _paths.ProductImages;
+            var parent = Path.GetDirectoryName(target);
+            var fresh = target + ".new"; var old = target + ".old";
+            if (Directory.Exists(fresh)) Directory.Delete(fresh, true);
+            Directory.CreateDirectory(fresh);
             if (Directory.Exists(src))
-                foreach (var f in Directory.GetFiles(src)) File.Copy(f, Path.Combine(_paths.ProductImages, Path.GetFileName(f)), true);
+                foreach (var f in Directory.GetFiles(src)) File.Copy(f, Path.Combine(fresh, Path.GetFileName(f)), true);
+            Directory.CreateDirectory(parent);
+            if (Directory.Exists(old)) Directory.Delete(old, true);
+            if (Directory.Exists(target)) Directory.Move(target, old);
+            Directory.Move(fresh, target);
+            try { if (Directory.Exists(old)) Directory.Delete(old, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
 
         private void RestoreSettings(string workDir)

@@ -44,6 +44,14 @@ namespace Notikikassa.Desktop
                 var settingsStore = new SettingsStore(paths.SettingsFile);
                 var backup = new BackupService(paths, db, settingsStore, migrations, clock, typeof(App).Assembly.GetName().Version.ToString());
 
+                // 0. Базы нет. Не создаём пустую базу молча, если есть признаки прежних данных (прерванное восстановление, копии):
+                //    иначе программа предложила бы «создать владельца», и работа пошла бы в новой пустой базе.
+                if (!File.Exists(paths.DbFile))
+                {
+                    var decision = HandleMissingDatabase(backup, paths);
+                    if (decision == MissingDbDecision.Exit) { Shutdown(); return; }
+                }
+
                 // 1. Обнаружение повреждения базы до любых изменений (ТЗ п.13).
                 if (File.Exists(paths.DbFile) && !DatabaseHealthy(migrations))
                 {
@@ -77,7 +85,7 @@ namespace Notikikassa.Desktop
                     Sales = new SaleService(catalogRepo, new SaleRepository(db), shiftRepo, audit, clock),
                     Shifts = new ShiftService(shiftRepo, audit, clock),
                     Auth = new AuthService(users, audit, clock, new LoginThrottle(clock)),
-                    Users = new UserService(users, audit, clock),
+                    Users = new UserService(users, audit, clock, shifts: shiftRepo),
                     Catalog = new CatalogService(new CategoryRepository(db), catalogRepo, audit, clock),
                     Images = new ImageStore(paths.ProductImages) { MaxBytes = settingsStore.Load().MaxImageBytes },
                     Backup = backup, Settings = settingsStore, BackupState = new BackupState(), Paths = paths, Meta = new AppMetaRepository(db)
@@ -101,6 +109,51 @@ namespace Notikikassa.Desktop
             base.OnExit(e);
         }
 
+        private enum MissingDbDecision { Continue, Exit }
+
+        private static MissingDbDecision HandleMissingDatabase(BackupService backup, AppPaths paths)
+        {
+            const string title = "Notiki kassa";
+            if (backup.HasValidStagedDatabase())
+            {
+                if (MessageBox.Show("Рабочая база данных не найдена, но есть база, подготовленная прерванным восстановлением из копии (файл проверен).\n\n" +
+                        "Завершить восстановление и использовать её?", title, MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
+                {
+                    backup.CompleteInterruptedRestore();
+                    return MissingDbDecision.Continue;
+                }
+            }
+            var hasBackups = false;
+            try { hasBackups = backup.List().Count > 0; } catch (Exception) { }
+            if (!hasBackups) return MissingDbDecision.Continue; // первый запуск: создаём новую базу
+
+            var answer = MessageBox.Show("Рабочая база данных не найдена, но на компьютере есть резервные копии.\n\n" +
+                    "«Да» — восстановить данные из копии.\n«Нет» — создать новую ПУСТУЮ базу (прежние данные останутся только в копиях).\n«Отмена» — выйти.",
+                    title, MessageBoxButton.YesNoCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
+            if (answer == MessageBoxResult.Yes)
+            {
+                OfferRestoreFile(backup, paths);
+                return MissingDbDecision.Exit; // после восстановления — перезапуск; при отмене выбора — тоже выход, база не создаётся
+            }
+            if (answer == MessageBoxResult.No &&
+                MessageBox.Show("Точно создать новую пустую базу?", title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
+                return MissingDbDecision.Continue;
+            return MissingDbDecision.Exit;
+        }
+
+        private static void OfferRestoreFile(BackupService backup, AppPaths paths)
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Выберите резервную копию", Filter = "Резервные копии (*.zip)|*.zip", InitialDirectory = paths.Backups };
+            if (dlg.ShowDialog() != true) return;
+            try
+            {
+                var r = backup.Restore(dlg.FileName);
+                MessageBox.Show((r.IsPartial ? "Данные восстановлены частично:\n" + string.Join("\n", r.Warnings) : "Данные восстановлены.") + "\n\nЗапустите программу снова.",
+                    "Notiki kassa", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex) { MessageBox.Show("Восстановление не выполнено: " + ex.Message, "Notiki kassa", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        }
+
         private static bool DatabaseHealthy(MigrationRunner migrations)
         {
             try { return migrations.IntegrityOk(); } catch (Exception) { return false; }
@@ -115,8 +168,9 @@ namespace Notikikassa.Desktop
             if (dlg.ShowDialog() != true) return false;
             try
             {
-                backup.Restore(dlg.FileName);
-                MessageBox.Show("Данные восстановлены. Запустите программу снова.", "Notiki kassa", MessageBoxButton.OK, MessageBoxImage.Information);
+                var r = backup.Restore(dlg.FileName);
+                MessageBox.Show((r.IsPartial ? "Данные восстановлены частично:\n" + string.Join("\n", r.Warnings) : "Данные восстановлены.") + "\n\nЗапустите программу снова.",
+                    "Notiki kassa", MessageBoxButton.OK, MessageBoxImage.Information);
                 return true;
             }
             catch (ValidationException ex) { MessageBox.Show(ex.Message, "Notiki kassa", MessageBoxButton.OK, MessageBoxImage.Warning); return false; }

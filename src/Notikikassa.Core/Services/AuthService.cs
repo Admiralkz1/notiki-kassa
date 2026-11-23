@@ -50,6 +50,27 @@ namespace Notikikassa.Core.Services
             return user;
         }
 
+        /// <summary>
+        /// Повторная проверка пароля уже вошедшего пользователя перед опасным действием (восстановление копии).
+        /// Учитывает ограничение попыток; результат пишется в аудит.
+        /// </summary>
+        public void Reauthenticate(User user, string password, string purpose)
+        {
+            if (user == null) throw new ValidationException("Нет пользователя.");
+            if (_throttle.IsLocked(user.Login, out var left))
+                throw new ValidationException($"Слишком много неверных попыток. Повторите через {(int)Math.Ceiling(left.TotalMinutes)} мин.");
+            var current = _users.GetById(user.Id);
+            var ok = current != null && current.IsActive && PasswordHasher.Verify(password, current.PasswordHash, current.PasswordSalt, _iterations);
+            if (!ok)
+            {
+                _throttle.RegisterFailure(user.Login);
+                _audit.Write(user.Id, "reauth_failed:" + purpose, "user", user.Id);
+                throw new ValidationException("Неверный пароль.");
+            }
+            _throttle.Reset(user.Login);
+            _audit.Write(user.Id, "reauth:" + purpose, "user", user.Id);
+        }
+
         internal static User BuildUser(string name, string login, string password, Role role, IUserRepository users, IClock clock, int iterations)
         {
             name = (name ?? "").Trim();

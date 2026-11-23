@@ -3,6 +3,9 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Windows;
 using Microsoft.Win32;
+using Notikikassa.Core;
+using Notikikassa.Data;
+using Notikikassa.Desktop.Services;
 using Notikikassa.Core.Backup;
 using Notikikassa.Core.Domain;
 using Notikikassa.Core.Security;
@@ -127,19 +130,36 @@ namespace Notikikassa.Desktop.ViewModels
         private void Restore(string zipPath)
         {
             Error = null; Message = null;
+            RestoreResult r = null;
             try
             {
-                _ctx.Backup.Validate(zipPath); // сначала проверка, потом вопрос
-                if (MessageBox.Show("Текущие данные (продажи, каталог, фотографии) будут ЗАМЕНЕНЫ данными из копии.\n" +
+                // 1) Проверка копии и что будет потеряно — до любого вопроса и до любых изменений.
+                var p = _ctx.Backup.Preview(zipPath);
+                var date = p.BackupCreatedUtc.HasValue ? p.BackupCreatedUtc.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm") : "неизвестна";
+                var lost = p.CurrentUnreadable
+                    ? "Текущая база повреждена — посчитать операции после копии нельзя."
+                    : $"После этой копии в текущих данных: продаж — {p.SalesAfter} на {new Money(p.SalesAfterTotalMinor)}, возвратов — {p.RefundsAfter}, внесений и изъятий — {p.MovementsAfter}.\n" +
+                      (p.SalesAfter + p.RefundsAfter + p.MovementsAfter > 0 ? "Эти операции ПРОПАДУТ из рабочих данных (останутся только в копии «Перед восстановлением»).\n" : "") +
+                      (p.OpenShifts > 0 ? $"Открытых смен сейчас: {p.OpenShifts}. Лучше сначала закрыть их.\n" : "");
+                if (MessageBox.Show($"Дата копии: {date}\n\n{lost}\nТекущие данные (продажи, каталог, фотографии) будут ЗАМЕНЕНЫ данными из копии.\n" +
                         "Перед заменой программа сохранит копию текущих данных.\n\nПродолжить?",
                         "Восстановление из копии", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-                var r = _ctx.Backup.Restore(zipPath);
-                MessageBox.Show("Данные восстановлены." + (r.Note != null ? "\n" + r.Note : "") +
-                                "\n\nПрограмма сейчас закроется. Запустите её снова.", "Восстановление", MessageBoxButton.OK, MessageBoxImage.Information);
-                Application.Current.Shutdown();
+
+                // 2) Повторный ввод пароля владельца.
+                var pwd = Prompt.AskPassword("Подтверждение владельца", "Введите ваш пароль, чтобы восстановить данные из копии.");
+                if (pwd == null) return;
+                _ctx.Auth.Reauthenticate(_user, pwd, "backup_restore");
+
+                r = _ctx.Backup.Restore(zipPath, _user.Id);
             }
-            catch (ValidationException ex) { Error = ex.Message; }
-            catch (Exception ex) { Error = "Восстановление не выполнено: " + ex.Message; }
+            catch (ValidationException ex) { Error = ex.Message; return; }
+            catch (Exception ex) { Error = "Восстановление не выполнено, текущие данные не изменены: " + ex.Message; return; }
+
+            // База уже заменена: программу нужно перезапустить в любом случае, даже при частичном восстановлении.
+            var text = (r.IsPartial ? "Данные восстановлены ЧАСТИЧНО:\n" + string.Join("\n", r.Warnings) : "Данные восстановлены.")
+                       + (r.Note != null ? "\n" + r.Note : "") + "\n\nПрограмма сейчас закроется. Запустите её снова.";
+            MessageBox.Show(text, "Восстановление", MessageBoxButton.OK, r.IsPartial ? MessageBoxImage.Warning : MessageBoxImage.Information);
+            Application.Current.Shutdown();
         }
     }
 }
