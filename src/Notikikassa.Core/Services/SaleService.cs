@@ -52,8 +52,8 @@ namespace Notikikassa.Core.Services
             sale.Subtotal = subtotal; sale.DiscountBasisPoints = bp; sale.Discount = discount; sale.Total = subtotal - discount;
             if (sale.Total.Minor <= 0) throw new ValidationException("Итог продажи после скидки должен быть больше нуля.");
 
-            _sales.CreateCompleted(sale);
-            _audit.Write(actor.Id, "sale_completed", "sale", sale.Id);
+            // Продажа и аудит — одна транзакция: при сбое записи аудита продажи тоже нет, повторное нажатие не создаст дубль.
+            _sales.CreateCompleted(sale, new AuditRecord { UserId = actor.Id, Action = "sale_completed", EntityType = "sale", CreatedAt = now });
             return sale;
         }
     }

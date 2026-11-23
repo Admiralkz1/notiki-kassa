@@ -96,7 +96,14 @@ namespace Notikikassa.Data.Tests
             using (e.T)
             {
                 e.Shifts.Open(e.Owner, Money.Zero);
-                Assert.Throws<SQLiteException>(() => e.ShiftRepo.Insert(new Shift { CashierId = e.Owner.Id, OpeningAmount = Money.Zero, OpenedAt = DateTime.UtcNow }));
+                // Репозиторий проверяет внутри транзакции, а уникальный индекс страхует запись в обход программы.
+                Assert.Throws<ValidationException>(() => e.ShiftRepo.Insert(new Shift { CashierId = e.Owner.Id, OpeningAmount = Money.Zero, OpenedAt = DateTime.UtcNow }));
+                using (var c = e.T.Db.Open())
+                using (var cmd = c.CreateCommand())
+                {
+                    cmd.CommandText = $"INSERT INTO kassa_shifts(cashier_id,opening_amount_minor,opened_at,status) VALUES({e.Owner.Id},0,'2026-01-01T00:00:00.000Z','open')";
+                    Assert.Throws<SQLiteException>(() => cmd.ExecuteNonQuery());
+                }
                 using (var c = e.T.Db.Open())
                 using (var cmd = c.CreateCommand())
                 {

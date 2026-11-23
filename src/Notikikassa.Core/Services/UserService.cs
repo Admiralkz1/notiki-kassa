@@ -12,10 +12,11 @@ namespace Notikikassa.Core.Services
         private readonly IAuditLog _audit;
         private readonly IClock _clock;
         private readonly int _iterations;
+        private readonly IShiftRepository _shifts;
 
-        public UserService(IUserRepository users, IAuditLog audit, IClock clock, int iterations = PasswordHasher.DefaultIterations)
+        public UserService(IUserRepository users, IAuditLog audit, IClock clock, int iterations = PasswordHasher.DefaultIterations, IShiftRepository shifts = null)
         {
-            _users = users; _audit = audit; _clock = clock; _iterations = iterations;
+            _users = users; _audit = audit; _clock = clock; _iterations = iterations; _shifts = shifts;
         }
 
         public IList<User> List(User actor)
@@ -38,6 +39,9 @@ namespace Notikikassa.Core.Services
             Permissions.Require(actor, Permission.ManageUsers);
             var u = _users.GetById(userId) ?? throw new ValidationException("Сотрудник не найден.");
             if (u.Role == Role.Owner && !active) throw new ValidationException("Нельзя отключить владельца.");
+            // Иначе смена отключённого сотрудника осталась бы открытой навсегда: войти и закрыть её он уже не сможет.
+            if (!active && _shifts?.GetOpenForUser(u.Id) != null)
+                throw new ValidationException("У сотрудника открыта смена. Сначала закройте её («Смена» → «Открытые смены сотрудников»).");
             u.IsActive = active; u.UpdatedAt = _clock.UtcNow;
             _users.Update(u);
             _audit.Write(actor.Id, active ? "user_enabled" : "user_disabled", "user", u.Id);

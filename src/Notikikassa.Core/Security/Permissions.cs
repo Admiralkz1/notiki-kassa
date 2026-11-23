@@ -14,7 +14,9 @@ namespace Notikikassa.Core.Security
         ViewAllSales,
         ViewAnalytics,
         Refund,
-        ManageBackups
+        ManageBackups,
+        /// <summary>Закрыть смену другого сотрудника (владелец).</summary>
+        ManageShifts
     }
 
     public static class Permissions

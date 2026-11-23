@@ -28,6 +28,19 @@ namespace Notikikassa.Core.Abstractions
         void Write(long? userId, string action, string entityType, long? entityId);
     }
 
+    /// <summary>
+    /// Запись аудита, которую репозиторий пишет В ТОЙ ЖЕ транзакции, что и финансовую операцию:
+    /// либо сохраняются обе, либо ни одной. EntityId, если не задан, репозиторий заполняет id созданной записи.
+    /// </summary>
+    public class AuditRecord
+    {
+        public long? UserId { get; set; }
+        public string Action { get; set; }
+        public string EntityType { get; set; }
+        public long? EntityId { get; set; }
+        public DateTime CreatedAt { get; set; }
+    }
+
     public interface ICategoryRepository
     {
         IList<Category> List(bool includeInactive);
@@ -53,18 +66,25 @@ namespace Notikikassa.Core.Abstractions
 
     public interface ISaleRepository
     {
-        /// <summary>Атомарно: присваивает номер, сохраняет продажу и строки. При ошибке ничего не остаётся.</summary>
-        void CreateCompleted(Sale sale);
+        /// <summary>Атомарно: присваивает номер, сохраняет продажу, строки и запись аудита. При ошибке ничего не остаётся.</summary>
+        void CreateCompleted(Sale sale, AuditRecord audit = null);
     }
 
     public interface IShiftRepository
     {
         Shift GetOpenForUser(long userId);
-        long Insert(Shift shift);
-        void Close(Shift shift);
+        Shift GetById(long shiftId);
+        /// <summary>Атомарно: проверяет, что у кассира нет открытой смены, сохраняет смену и аудит.</summary>
+        long Insert(Shift shift, AuditRecord audit = null);
+        /// <summary>
+        /// Атомарно: внутри транзакции заново считает ожидаемую сумму и сверяет её с shift.ExpectedClosingAmount
+        /// (если за это время прошла операция — ValidationException), закрывает смену и пишет аудит.
+        /// </summary>
+        void Close(Shift shift, AuditRecord audit = null);
         /// <summary>Сумма наличных продаж смены.</summary>
         Money CashSalesTotal(long shiftId);
-        long AddMovement(CashMovement m);
+        /// <summary>Атомарно: смена должна быть открыта; для изъятия внутри транзакции проверяется остаток; пишет аудит.</summary>
+        long AddMovement(CashMovement m, AuditRecord audit = null);
         System.Collections.Generic.IList<CashMovement> Movements(long shiftId);
         Money MovementsTotal(long shiftId, CashMovementType type);
         /// <summary>Сумма возвратов наличными, оформленных в смене.</summary>
@@ -80,8 +100,8 @@ namespace Notikikassa.Core.Abstractions
 
     public interface IRefundRepository
     {
-        /// <summary>Атомарно; внутри транзакции повторно проверяет лимит возврата по строкам, иначе ValidationException и откат.</summary>
-        void Create(Refund refund);
+        /// <summary>Атомарно; внутри транзакции повторно проверяет лимит возврата по строкам (иначе ValidationException и откат) и пишет аудит.</summary>
+        void Create(Refund refund, AuditRecord audit = null);
     }
 }
 

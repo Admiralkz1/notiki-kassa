@@ -13,7 +13,7 @@ namespace Notikikassa.Data
         private readonly Db _db;
         public SaleRepository(Db db) { _db = db; }
 
-        public void CreateCompleted(Sale sale)
+        public void CreateCompleted(Sale sale, AuditRecord audit = null)
         {
             using (var c = _db.Open())
             using (var tx = c.BeginTransaction())
@@ -46,6 +46,7 @@ namespace Notikikassa.Data
                         i.Id = Sql.LastId(c);
                         i.SaleId = sale.Id;
                     }
+                    AuditWriter.Write(c, audit, sale.Id); // в той же транзакции: нет аудита — нет и продажи
                     tx.Commit();
                 }
                 catch
@@ -90,6 +91,8 @@ namespace Notikikassa.Data
         private readonly Db _db;
         public ShiftRepository(Db db) { _db = db; }
 
+        public Shift GetById(long shiftId) => System.Linq.Enumerable.FirstOrDefault(ListWhere("WHERE id=@id", "@id", shiftId));
+
         public Shift GetOpenForUser(long userId)
         {
             using (var c = _db.Open())
@@ -100,36 +103,90 @@ namespace Notikikassa.Data
                     : null;
         }
 
-        public long Insert(Shift s)
+        public long Insert(Shift s, AuditRecord audit = null)
         {
             if (string.IsNullOrEmpty(s.Uid)) s.Uid = Identity.NewUid();
             using (var c = _db.Open())
+            using (var tx = c.BeginTransaction()) // Serializable = BEGIN IMMEDIATE: проверка и запись без вклинивания других записей
             {
-                using (var cmd = Sql.Cmd(c, "INSERT INTO kassa_shifts(uid,cashier_id,opening_amount_minor,opened_at,status) VALUES(@uid,@u,@o,@t,'open')",
-                    "@uid", s.Uid, "@u", s.CashierId, "@o", s.OpeningAmount.Minor, "@t", Db.Iso(s.OpenedAt))) cmd.ExecuteNonQuery();
-                return Sql.LastId(c);
+                try
+                {
+                    if (Sql.Scalar(c, "SELECT COUNT(*) FROM kassa_shifts WHERE cashier_id=@u AND status='open'", "@u", s.CashierId) > 0)
+                        throw new ValidationException("Смена уже открыта.");
+                    using (var cmd = Sql.Cmd(c, "INSERT INTO kassa_shifts(uid,cashier_id,opening_amount_minor,opened_at,status) VALUES(@uid,@u,@o,@t,'open')",
+                        "@uid", s.Uid, "@u", s.CashierId, "@o", s.OpeningAmount.Minor, "@t", Db.Iso(s.OpenedAt))) cmd.ExecuteNonQuery();
+                    var id = Sql.LastId(c);
+                    AuditWriter.Write(c, audit, id);
+                    tx.Commit();
+                    return id;
+                }
+                catch { tx.Rollback(); s.Uid = null; throw; }
             }
         }
 
-        public void Close(Shift s)
+        public void Close(Shift s, AuditRecord audit = null)
         {
             using (var c = _db.Open())
-            using (var cmd = Sql.Cmd(c, "UPDATE kassa_shifts SET expected_closing_amount_minor=@e,actual_closing_amount_minor=@a,difference_minor=@d,closed_at=@t,status='closed' WHERE id=@id AND status='open'",
-                "@e", s.ExpectedClosingAmount.Value.Minor, "@a", s.ActualClosingAmount.Value.Minor, "@d", s.Difference.Value.Minor, "@t", Db.Iso(s.ClosedAt.Value), "@id", s.Id))
+            using (var tx = c.BeginTransaction())
             {
-                if (cmd.ExecuteNonQuery() != 1) throw new InvalidOperationException("Смена уже закрыта.");
+                try
+                {
+                    // Ожидаемая сумма пересчитывается внутри транзакции: если после показа/расчёта прошла операция по смене,
+                    // закрывать по устаревшей сумме нельзя.
+                    var expectedNow = ExpectedMinor(c, s.Id);
+                    if (expectedNow == null) throw new ValidationException("Смена уже закрыта.");
+                    if (expectedNow.Value != s.ExpectedClosingAmount.Value.Minor)
+                        throw new ValidationException("По смене прошла новая операция. Пересчитайте наличные и закройте смену ещё раз.");
+                    using (var cmd = Sql.Cmd(c, "UPDATE kassa_shifts SET expected_closing_amount_minor=@e,actual_closing_amount_minor=@a,difference_minor=@d,closed_at=@t,status='closed' WHERE id=@id AND status='open'",
+                        "@e", s.ExpectedClosingAmount.Value.Minor, "@a", s.ActualClosingAmount.Value.Minor, "@d", s.Difference.Value.Minor, "@t", Db.Iso(s.ClosedAt.Value), "@id", s.Id))
+                    {
+                        if (cmd.ExecuteNonQuery() != 1) throw new ValidationException("Смена уже закрыта.");
+                    }
+                    AuditWriter.Write(c, audit, s.Id);
+                    tx.Commit();
+                }
+                catch { tx.Rollback(); throw; }
             }
         }
 
-        public long AddMovement(CashMovement m)
+        public long AddMovement(CashMovement m, AuditRecord audit = null)
         {
             if (string.IsNullOrEmpty(m.Uid)) m.Uid = Identity.NewUid();
             using (var c = _db.Open())
+            using (var tx = c.BeginTransaction())
             {
-                using (var cmd = Sql.Cmd(c, "INSERT INTO kassa_movements(uid,shift_id,user_id,type,amount_minor,reason,created_at) VALUES(@uid,@s,@u,@t,@a,@r,@c)",
-                    "@uid", m.Uid, "@s", m.ShiftId, "@u", m.UserId, "@t", m.Type == CashMovementType.CashIn ? "kassa_in" : "kassa_out",
-                    "@a", m.Amount.Minor, "@r", m.Reason, "@c", Db.Iso(m.CreatedAt))) cmd.ExecuteNonQuery();
-                return Sql.LastId(c);
+                try
+                {
+                    var expected = ExpectedMinor(c, m.ShiftId) ?? throw new ValidationException("Смена закрыта. Откройте смену.");
+                    if (m.Type == CashMovementType.CashOut && expected < m.Amount.Minor)
+                        throw new ValidationException("В кассе недостаточно наличных для изъятия этой суммы.");
+                    using (var cmd = Sql.Cmd(c, "INSERT INTO kassa_movements(uid,shift_id,user_id,type,amount_minor,reason,created_at) VALUES(@uid,@s,@u,@t,@a,@r,@c)",
+                        "@uid", m.Uid, "@s", m.ShiftId, "@u", m.UserId, "@t", m.Type == CashMovementType.CashIn ? "kassa_in" : "kassa_out",
+                        "@a", m.Amount.Minor, "@r", m.Reason, "@c", Db.Iso(m.CreatedAt))) cmd.ExecuteNonQuery();
+                    var id = Sql.LastId(c);
+                    AuditWriter.Write(c, audit);
+                    tx.Commit();
+                    return id;
+                }
+                catch { tx.Rollback(); m.Uid = null; throw; }
+            }
+        }
+
+        /// <summary>
+        /// Ожидаемые наличные открытой смены в этом соединении (та же формула, что ShiftService.Expected);
+        /// null — смена не найдена или закрыта.
+        /// </summary>
+        internal static long? ExpectedMinor(SQLiteConnection c, long shiftId)
+        {
+            using (var cmd = Sql.Cmd(c, @"SELECT sh.opening_amount_minor
+                    + COALESCE((SELECT SUM(total_minor) FROM sales WHERE shift_id=sh.id AND payment_method='cash' AND status='completed'),0)
+                    + COALESCE((SELECT SUM(amount_minor) FROM kassa_movements WHERE shift_id=sh.id AND type='kassa_in'),0)
+                    - COALESCE((SELECT SUM(amount_minor) FROM kassa_movements WHERE shift_id=sh.id AND type='kassa_out'),0)
+                    - COALESCE((SELECT SUM(amount_minor) FROM refunds WHERE shift_id=sh.id AND payment_method='cash'),0)
+                  FROM kassa_shifts sh WHERE sh.id=@s AND sh.status='open'", "@s", shiftId))
+            {
+                var v = cmd.ExecuteScalar();
+                return v == null || v is DBNull ? (long?)null : Convert.ToInt64(v);
             }
         }
 
@@ -162,11 +219,13 @@ namespace Notikikassa.Data
                 return new Money(Sql.Scalar(c, "SELECT COALESCE(SUM(amount_minor),0) FROM refunds WHERE shift_id=@s AND payment_method='cash'", "@s", shiftId));
         }
 
-        public System.Collections.Generic.IList<Shift> ListAll()
+        public System.Collections.Generic.IList<Shift> ListAll() => ListWhere("ORDER BY opened_at DESC,id DESC");
+
+        private System.Collections.Generic.IList<Shift> ListWhere(string tail, params object[] kv)
         {
             var list = new System.Collections.Generic.List<Shift>();
             using (var c = _db.Open())
-            using (var cmd = Sql.Cmd(c, "SELECT id,cashier_id,opening_amount_minor,expected_closing_amount_minor,actual_closing_amount_minor,difference_minor,opened_at,closed_at,status FROM kassa_shifts ORDER BY opened_at DESC,id DESC"))
+            using (var cmd = Sql.Cmd(c, "SELECT id,cashier_id,opening_amount_minor,expected_closing_amount_minor,actual_closing_amount_minor,difference_minor,opened_at,closed_at,status FROM kassa_shifts " + tail, kv))
             using (var r = cmd.ExecuteReader())
                 while (r.Read())
                     list.Add(new Shift

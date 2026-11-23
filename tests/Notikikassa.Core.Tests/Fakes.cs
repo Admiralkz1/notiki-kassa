@@ -62,11 +62,12 @@ namespace Notikikassa.Core.Tests
         public FakeSales Sales;
         public FakeSaleStore Store;
         public Shift GetOpenForUser(long userId) => Items.FirstOrDefault(s => s.CashierId == userId && s.Status == ShiftStatus.Open);
-        public long Insert(Shift s) { s.Id = Items.Count + 1; Items.Add(s); return s.Id; }
-        public void Close(Shift s) { }
+        public Shift GetById(long id) => Items.FirstOrDefault(s => s.Id == id);
+        public long Insert(Shift s, AuditRecord audit = null) { s.Id = Items.Count + 1; Items.Add(s); return s.Id; }
+        public void Close(Shift s, AuditRecord audit = null) { }
         public Money CashSalesTotal(long shiftId) =>
             Sales == null ? Money.Zero : new Money(Sales.Items.Where(x => x.ShiftId == shiftId && x.PaymentMethod == PaymentMethod.Cash).Sum(x => x.Total.Minor));
-        public long AddMovement(CashMovement m) { m.Id = MovementItems.Count + 1; MovementItems.Add(m); return m.Id; }
+        public long AddMovement(CashMovement m, AuditRecord audit = null) { m.Id = MovementItems.Count + 1; MovementItems.Add(m); return m.Id; }
         public IList<CashMovement> Movements(long shiftId) => MovementItems.Where(m => m.ShiftId == shiftId).ToList();
         public Money MovementsTotal(long shiftId, CashMovementType type) => new Money(MovementItems.Where(m => m.ShiftId == shiftId && m.Type == type).Sum(m => m.Amount.Minor));
         public Money CashRefundsTotal(long shiftId) =>
@@ -78,7 +79,7 @@ namespace Notikikassa.Core.Tests
     {
         public List<Sale> Items = new List<Sale>();
         private long _itemId;
-        public void CreateCompleted(Sale s)
+        public void CreateCompleted(Sale s, AuditRecord audit = null)
         {
             s.Id = Items.Count + 1;
             s.SaleNumber = SaleNumber.Format(s.CreatedAt, Items.Count + 1);
@@ -126,6 +127,6 @@ namespace Notikikassa.Core.Tests
             return d;
         }
 
-        public void Create(Refund r) { r.Id = Refunds.Count + 1; Refunds.Add(r); }
+        public void Create(Refund r, AuditRecord audit = null) { r.Id = Refunds.Count + 1; Refunds.Add(r); }
     }
 }

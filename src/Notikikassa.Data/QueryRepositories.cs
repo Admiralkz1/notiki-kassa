@@ -115,7 +115,7 @@ namespace Notikikassa.Data
         private readonly Db _db;
         public RefundRepository(Db db) { _db = db; }
 
-        public void Create(Refund refund)
+        public void Create(Refund refund, AuditRecord audit = null)
         {
             if (string.IsNullOrEmpty(refund.Uid)) refund.Uid = Identity.NewUid();
             using (var c = _db.Open())
@@ -148,6 +148,7 @@ namespace Notikikassa.Data
                             cmd.ExecuteNonQuery();
                         i.RefundId = refund.Id;
                     }
+                    AuditWriter.Write(c, audit, refund.Id); // в той же транзакции
                     using (var commit = Sql.Cmd(c, "COMMIT")) commit.ExecuteNonQuery();
                 }
                 catch

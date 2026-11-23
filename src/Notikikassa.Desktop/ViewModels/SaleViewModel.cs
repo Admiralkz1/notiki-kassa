@@ -181,6 +181,13 @@ namespace Notikikassa.Desktop.ViewModels
                 Error = ex.Message;
                 HasShift = _ctx.Shifts.GetOpen(_user) != null;
             }
+            catch (System.Exception ex)
+            {
+                // Продажа и аудит пишутся одной транзакцией: при любой ошибке продажа НЕ сохранена, корзина остаётся,
+                // и повторное нажатие создаст ровно одну продажу.
+                Error = "Продажа не сохранена (" + ex.Message + "). Корзина не изменена — повторите оформление.";
+                try { HasShift = _ctx.Shifts.GetOpen(_user) != null; } catch (System.Exception) { }
+            }
             finally { _busy = false; }
         }
     }

@@ -61,8 +61,7 @@ namespace Notikikassa.Core.Services
                 throw new ValidationException("Для возврата наличными откройте смену.");
             refund.ShiftId = shift?.Id;
 
-            _refunds.Create(refund);
-            _audit.Write(actor.Id, "refund_created", "refund", refund.Id);
+            _refunds.Create(refund, new AuditRecord { UserId = actor.Id, Action = "refund_created", EntityType = "refund", CreatedAt = refund.CreatedAt });
             return refund;
         }
 

@@ -90,11 +90,23 @@ namespace Notikikassa.Data
         private readonly IClock _clock;
         public AuditLogRepository(Db db, IClock clock) { _db = db; _clock = clock; }
 
+        /// <summary>Отдельная запись (вход, каталог, сотрудники). Финансовые операции пишут аудит через AuditWriter в своей транзакции.</summary>
         public void Write(long? userId, string action, string entityType, long? entityId)
         {
             using (var c = _db.Open())
+                AuditWriter.Write(c, new AuditRecord { UserId = userId, Action = action, EntityType = entityType, EntityId = entityId, CreatedAt = _clock.UtcNow });
+        }
+    }
+
+    /// <summary>Запись аудита в переданном соединении — внутри транзакции финансовой операции.</summary>
+    internal static class AuditWriter
+    {
+        public static void Write(SQLiteConnection c, AuditRecord r, long? defaultEntityId = null)
+        {
+            if (r == null) return;
+            var at = r.CreatedAt == default(DateTime) ? DateTime.UtcNow : r.CreatedAt;
             using (var cmd = Sql.Cmd(c, "INSERT INTO audit_log(user_id,action,entity_type,entity_id,created_at) VALUES(@u,@a,@t,@e,@c)",
-                "@u", userId, "@a", action, "@t", entityType, "@e", entityId, "@c", Db.Iso(_clock.UtcNow)))
+                "@u", r.UserId, "@a", r.Action, "@t", r.EntityType, "@e", r.EntityId ?? defaultEntityId, "@c", Db.Iso(at)))
                 cmd.ExecuteNonQuery();
         }
     }
