@@ -60,6 +60,27 @@ namespace Notikikassa.Core.Tests
         }
 
         [Fact]
+        public void Owner_does_not_sell_in_cashiers_shift_but_uses_it_for_cash_operations()
+        {
+            var shift = Shifts().Open(_cashier, Money.FromTenge(1000));
+            Assert.Null(Shifts().GetOpen(_owner));                       // своей смены у владельца нет — продавать нельзя
+            Assert.Equal(shift.Id, Shifts().CurrentForCashOperations(_owner).Id);
+            Assert.Equal(shift.Id, Shifts().CurrentForCashOperations(_cashier).Id);
+            Assert.Throws<ValidationException>(() => Shifts().Open(_owner, Money.Zero));
+        }
+
+        [Fact]
+        public void Legacy_parallel_open_shifts_are_not_guessed_for_owner()
+        {
+            // База прежней версии: две открытые смены одновременно (запись в обход нового правила).
+            var cashier2 = Users().CreateCashier(_owner, "Бота", "bota", "5678");
+            _shifts.Insert(new Shift { CashierId = _cashier.Id, OpenedAt = _clock.UtcNow, Status = ShiftStatus.Open });
+            _shifts.Insert(new Shift { CashierId = cashier2.Id, OpenedAt = _clock.UtcNow, Status = ShiftStatus.Open });
+            Assert.Throws<ValidationException>(() => Shifts().CurrentForCashOperations(_owner));
+            Assert.NotNull(Shifts().CurrentForCashOperations(_cashier)); // у кассира своя смена — однозначно
+        }
+
+        [Fact]
         public void Only_owner_sees_expected_cash_before_closing()
         {
             Assert.True(ShiftService.CanSeeExpectedBeforeClose(_owner));

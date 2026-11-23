@@ -56,9 +56,10 @@ namespace Notikikassa.Core.Services
             }
             refund.Amount = total;
 
-            var shift = _shifts.GetOpenForUser(actor.Id);
+            // Возврат пишется в текущую смену кассы (свою или, у владельца, смену кассира — Р20); исполнитель — actor.
+            var shift = new ShiftService(_shifts, _audit, _clock).CurrentForCashOperations(actor);
             if (details.Sale.PaymentMethod == PaymentMethod.Cash && shift == null)
-                throw new ValidationException("Для возврата наличными откройте смену.");
+                throw new ValidationException("Для возврата наличными нужна открытая смена кассы.");
             refund.ShiftId = shift?.Id;
 
             _refunds.Create(refund, new AuditRecord { UserId = actor.Id, Action = "refund_created", EntityType = "refund", CreatedAt = refund.CreatedAt });

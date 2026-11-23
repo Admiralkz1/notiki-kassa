@@ -71,7 +71,7 @@ namespace Notikikassa.Data.Tests
         {
             using (var e = new Env())
             {
-                e.Shifts.Open(e.Cashier, Money.Zero); e.Shifts.Open(e.Owner, Money.Zero);
+                e.Shifts.Open(e.Cashier, Money.Zero); // одна касса — одна смена
                 var s1 = e.Sell(3); var s2 = e.Sell(1);
                 e.Shifts.CashIn(e.Cashier, Money.FromTenge(100), "размен");
                 e.Refunds.Refund(e.Owner, s1.Id, new[] { new RefundLineRequest { SaleItemId = s1.Items[0].Id, Quantity = 1 } }, "брак");

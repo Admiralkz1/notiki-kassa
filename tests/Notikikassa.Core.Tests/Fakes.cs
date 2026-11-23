@@ -63,6 +63,7 @@ namespace Notikikassa.Core.Tests
         public FakeSaleStore Store;
         public Shift GetOpenForUser(long userId) => Items.FirstOrDefault(s => s.CashierId == userId && s.Status == ShiftStatus.Open);
         public Shift GetById(long id) => Items.FirstOrDefault(s => s.Id == id);
+        public IList<Shift> ListOpen() => Items.Where(s => s.Status == ShiftStatus.Open).OrderBy(s => s.OpenedAt).ToList();
         public long Insert(Shift s, AuditRecord audit = null) { s.Id = Items.Count + 1; Items.Add(s); return s.Id; }
         public void Close(Shift s, AuditRecord audit = null) { }
         public Money CashSalesTotal(long shiftId) =>
