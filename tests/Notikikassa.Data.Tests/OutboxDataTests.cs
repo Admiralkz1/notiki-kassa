@@ -214,7 +214,7 @@ namespace Notikikassa.Data.Tests
                 Assert.Throws<SQLiteException>(() => e.Exec(
                     $"INSERT INTO kassa_shifts(cashier_id,opening_amount_minor,opened_at,status) VALUES({e.Owner.Id},0,'2026-01-01T00:00:00.000Z','open')"));
                 Assert.Equal("1", e.Scalar("SELECT COUNT(*) FROM kassa_shifts WHERE status='open'"));
-                Assert.Equal(1, e.Events().Count); // отказ не оставил события
+                Assert.Single(e.Events()); // отказ не оставил события
             }
         }
 
@@ -233,10 +233,12 @@ namespace Notikikassa.Data.Tests
         {
             using (var e = new Env())
             {
-                // Состояние базы прежней версии: триггеров нет, открыты две смены.
+                // Состояние базы прежней версии: триггеров нет, открыты смены двух кассиров одновременно.
+                var cashier2 = new UserService(new UserRepository(e.T.Db), new AuditLogRepository(e.T.Db, e.Clock), e.Clock, 100, e.ShiftRepo)
+                    .CreateCashier(e.Owner, "Бота", "bota", "5678");
                 e.Exec("DROP TRIGGER trg_one_open_shift_insert; DROP TRIGGER trg_one_open_shift_update;");
                 e.Exec($"INSERT INTO kassa_shifts(cashier_id,opening_amount_minor,opened_at,status) VALUES({e.Cashier.Id},0,'2026-11-01T08:00:00.000Z','open')");
-                e.Exec($"INSERT INTO kassa_shifts(cashier_id,opening_amount_minor,opened_at,status) VALUES({e.Owner.Id},0,'2026-11-01T09:00:00.000Z','open')");
+                e.Exec($"INSERT INTO kassa_shifts(cashier_id,opening_amount_minor,opened_at,status) VALUES({cashier2.Id},0,'2026-11-01T09:00:00.000Z','open')");
 
                 // Сама миграция 010 не падает на таких данных.
                 var asm = typeof(Db).Assembly;
@@ -245,8 +247,12 @@ namespace Notikikassa.Data.Tests
 
                 Assert.Equal("2", e.Scalar("SELECT COUNT(*) FROM kassa_shifts WHERE status='open'"));
                 var cashierShift = e.ShiftRepo.GetOpenForUser(e.Cashier.Id);
-                Assert.Throws<ValidationException>(() => e.Shifts.CurrentForCashOperations(e.Owner).ToString()); // не угадываем
-                e.Shifts.Close(e.Owner, Money.Zero);                        // лишняя смена закрывается обычным порядком
+                // У владельца своей смены нет, а открытых две — смену за него не угадываем.
+                Assert.Throws<ValidationException>(() => e.Shifts.CurrentForCashOperations(e.Owner));
+                Assert.Equal(cashierShift.Id, e.Shifts.CurrentForCashOperations(e.Cashier).Id); // у кассира — его смена
+
+                // Лишняя смена закрывается обычным порядком; после этого текущая смена кассы однозначна.
+                e.Shifts.CloseShiftOf(e.Owner, e.ShiftRepo.GetOpenForUser(cashier2.Id).Id, Money.Zero);
                 Assert.Equal(cashierShift.Id, e.Shifts.CurrentForCashOperations(e.Owner).Id);
                 Assert.Throws<ValidationException>(() => e.Shifts.Open(e.Owner, Money.Zero));
             }

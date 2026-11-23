@@ -35,8 +35,9 @@ namespace Notikikassa.Data.Tests
             using (var t = new TempDb())
             {
                 var m = new MigrationRunner(t.Db);
-                Assert.Equal(8, m.Migrate());
-                Assert.Equal(8, m.Migrate());
+                Assert.Equal(m.LatestVersion, m.Migrate());
+                Assert.Equal(m.LatestVersion, m.Migrate()); // повторный запуск ничего не меняет
+                Assert.True(m.LatestVersion >= 10);
                 Assert.True(m.IntegrityOk());
             }
         }
