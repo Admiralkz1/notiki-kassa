@@ -700,6 +700,8 @@
             </DataTemplate></ListBox.ItemTemplate>
           </ListBox>
         </DockPanel>
+        <TextBlock Grid.Column="1" Visibility="{Binding ManagedVisibility}" TextWrapping="Wrap" FontSize="15"
+                   Text="Каталог управляется в CRM: позиции, цены и категории меняются там и приходят на кассу автоматически при связи. Без интернета касса продаёт по последнему полученному каталогу."/>
         <ScrollViewer Grid.Column="1" Visibility="{Binding EditorVisibility}">
           <StackPanel>
             <TextBlock Text="{Binding EditorTitle}" FontSize="20" FontWeight="Bold" TextWrapping="Wrap" Margin="0,0,0,8"/>
@@ -736,6 +738,8 @@
           <TextBlock Style="{StaticResource Err}" Text="{Binding Error}"/>
           <Button Style="{StaticResource SuccessButton}" Content="Добавить кассира" Command="{Binding AddCommand}"/>
           <Button Style="{StaticResource WarningButton}" Content="Включить / отключить выбранного" Command="{Binding ToggleCommand}"/>
+          <Button Content="Задать выбранному логин и PIN" Command="{Binding SetPinCommand}" Margin="0,8,0,0"
+                  ToolTip="Для сотрудника из CRM: укажите логин (или оставьте поле пустым) и PIN в полях выше"/>
         </StackPanel>
       </Grid>
     </DataTemplate>

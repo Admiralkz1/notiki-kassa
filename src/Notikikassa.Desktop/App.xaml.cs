@@ -98,7 +98,11 @@ namespace Notikikassa.Desktop
                 // Обмен с CRM (шаг 1.3): без регистрации ничего не отправляет; продажи от сети не зависят.
                 ctx.SyncState = new SyncStateStore(ctx.Meta);
                 ctx.Sync = new SyncEngine(new OutboxRepository(db), ctx.SyncState, new DpapiDeviceKeyStore(paths.DeviceKeyFile), new HttpSyncTransport(),
-                    clock, audit, new HistoryBackfill(db), typeof(App).Assembly.GetName().Version.ToString(), migrations.LatestVersion);
+                    clock, audit, new HistoryBackfill(db), typeof(App).Assembly.GetName().Version.ToString(), migrations.LatestVersion,
+                    changes: new ChangeFeedStore(db), imports: new ImportSource(db));
+                // Каталог под управлением CRM (шаг 1.4): после первой ленты с каталогом локальная правка запрещена в сервисе.
+                var syncState = (SyncStateStore)ctx.SyncState;
+                ctx.Catalog.CatalogManaged = () => syncState.CatalogManaged;
                 _syncAgent = new SyncAgent(ctx.Sync);
                 _syncAgent.Completed += _ => ctx.RaiseSyncChanged();
                 ctx.SyncAgent = _syncAgent;

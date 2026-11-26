@@ -29,7 +29,9 @@ namespace Notikikassa.Desktop.ViewModels
         public ObservableCollection<ItemRow> Items { get; } = new ObservableCollection<ItemRow>();
         public ObservableCollection<Category> Categories { get; } = new ObservableCollection<Category>();
         public IList<ItemType> Types { get; } = new[] { ItemType.Product, ItemType.Service };
-        public Visibility EditorVisibility => Permissions.Has(_user, Permission.ManageCatalog) ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility EditorVisibility => Permissions.Has(_user, Permission.ManageCatalog) && !_ctx.Catalog.IsManaged ? Visibility.Visible : Visibility.Collapsed;
+        /// <summary>Каталог управляется CRM (шаг 1.4): правка — только в CRM; здесь — пояснение вместо формы.</summary>
+        public Visibility ManagedVisibility => Permissions.Has(_user, Permission.ManageCatalog) && _ctx.Catalog.IsManaged ? Visibility.Visible : Visibility.Collapsed;
 
         public string SearchText { get => _search; set { if (Set(ref _search, value)) Reload(); } }
         public Category FilterCategory { get => _filter; set { if (Set(ref _filter, value)) Reload(); } }
