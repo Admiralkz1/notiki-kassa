@@ -1,0 +1,156 @@
+using System;
+using System.Collections.Generic;
+
+namespace Notikikassa.Core.Sync
+{
+    /// <summary>Событие из очереди sync_outbox, как оно уходит в CRM (payload — ровно сохранённая строка JSON).</summary>
+    public class OutboxEvent
+    {
+        public long Seq { get; set; }
+        public string EventUid { get; set; }
+        public string EventType { get; set; }
+        public int SchemaVersion { get; set; }
+        public string EntityUid { get; set; }
+        public string UserUid { get; set; }
+        public DateTime OccurredAt { get; set; }
+        public string Payload { get; set; }
+        public string PayloadSha256 { get; set; }
+        public int Attempts { get; set; }
+    }
+
+    /// <summary>Отклонённое CRM событие — показывается владельцу.</summary>
+    public class RejectedEvent
+    {
+        public long Seq { get; set; }
+        public string EventType { get; set; }
+        public string Error { get; set; }
+    }
+
+    public enum EventResultStatus { Accepted, Duplicate, PendingDependency, Rejected, Conflict, SeqConflict, Unknown }
+
+    public class EventResult
+    {
+        public string EventUid { get; set; }
+        public EventResultStatus Status { get; set; }
+        public string Code { get; set; }
+        public string Message { get; set; }
+    }
+
+    public class SyncCredentials
+    {
+        public string BaseUrl { get; set; }
+        public string Token { get; set; }
+        public string DatabaseId { get; set; }
+        public string TerminalCode { get; set; }
+        public string AppVersion { get; set; }
+        public int Schema { get; set; }
+    }
+
+    public class EnrollResult
+    {
+        public string DevicePublicId { get; set; }
+        public string Token { get; set; }
+        public DateTime ServerTimeUtc { get; set; }
+        public long MaxSeq { get; set; }
+    }
+
+    public class HeartbeatRequest
+    {
+        public long LocalMaxSeq { get; set; }
+        public int Pending { get; set; }
+        public string LastError { get; set; }
+    }
+
+    public class HeartbeatResult
+    {
+        public DateTime ServerTimeUtc { get; set; }
+        public long MaxSeq { get; set; }
+        public long ContiguousSeq { get; set; }
+        public bool ReconcileRequired { get; set; }
+        public List<long[]> OpenGaps { get; } = new List<long[]>();
+    }
+
+    public class EventsResult
+    {
+        public DateTime ServerTimeUtc { get; set; }
+        public long MaxSeq { get; set; }
+        public long ContiguousSeq { get; set; }
+        public List<EventResult> Results { get; } = new List<EventResult>();
+    }
+
+    public enum SyncFailureKind
+    {
+        /// <summary>Нет сети, тайм-аут, обрыв, 5xx, 429 — касса работает автономно и повторит позже.</summary>
+        Transient,
+        /// <summary>CRM подтвердила отзыв или блокировку кассы (401 device_revoked / 403 device_blocked).</summary>
+        Revoked,
+        /// <summary>Токен неизвестен CRM (401 unauthenticated).</summary>
+        Unauthenticated,
+        /// <summary>Запросы идут из другой базы, чем при регистрации (409).</summary>
+        DatabaseMismatch,
+        /// <summary>CRM отказала в запросе по существу (422 и др.).</summary>
+        Refused
+    }
+
+    public class SyncTransportException : Exception
+    {
+        public SyncTransportException(SyncFailureKind kind, string message, int? httpStatus = null, string code = null, Exception inner = null)
+            : base(message, inner) { Kind = kind; HttpStatus = httpStatus; Code = code; }
+        public SyncFailureKind Kind { get; }
+        public int? HttpStatus { get; }
+        public string Code { get; }
+    }
+
+    /// <summary>HTTPS-обмен с CRM (реализация — Notikikassa.Sync). Ошибки — только SyncTransportException.</summary>
+    public interface ISyncTransport
+    {
+        EnrollResult Enroll(string baseUrl, string code, string databaseId, string terminalCode, string appVersion, int schema);
+        HeartbeatResult Heartbeat(SyncCredentials credentials, HeartbeatRequest request);
+        EventsResult SendEvents(SyncCredentials credentials, IList<OutboxEvent> events);
+    }
+
+    /// <summary>Очередь sync_outbox (реализация — Notikikassa.Data).</summary>
+    public interface IOutboxStore
+    {
+        /// <summary>Ожидающие события, срок повтора которых наступил, по порядку seq.</summary>
+        IList<OutboxEvent> TakeDue(DateTime nowUtc, int limit);
+        void MarkAcked(string eventUid, DateTime atUtc);
+        void MarkRejected(string eventUid, string error);
+        void MarkRetry(string eventUid, int attempts, DateTime nextAttemptUtc, string error);
+        /// <summary>Последний выданный номер события (счётчик, а не MAX(seq): старые события удаляются).</summary>
+        long LocalMaxSeq();
+        int PendingCount();
+        IList<RejectedEvent> Rejected(int limit);
+        /// <summary>Удаляет только подтверждённые события старше срока; ожидающие и отклонённые не трогает.</summary>
+        int PruneAcked(DateTime olderThanUtc);
+    }
+
+    /// <summary>Состояние подключения к CRM в app_meta (едет вместе с базой).</summary>
+    public interface ISyncStateStore
+    {
+        string BaseUrl { get; set; }
+        string DevicePublicId { get; set; }
+        bool TerminalBlocked { get; set; }
+        bool ReconcileRequired { get; set; }
+        DateTime? LastSyncOkUtc { get; set; }
+        string LastSyncError { get; set; }
+        long ServerTimeOffsetMs { get; set; }
+        DateTime? LastPruneUtc { get; set; }
+        string DatabaseId { get; }
+        string TerminalCode { get; }
+    }
+
+    /// <summary>Хранилище токена кассы вне SQLite (DPAPI): не попадает в резервные копии.</summary>
+    public interface IDeviceKeyStore
+    {
+        string Load();
+        void Save(string token);
+        void Delete();
+    }
+
+    /// <summary>Выгрузка истории (события для операций, совершённых до регистрации). Повторный запуск ничего не дублирует.</summary>
+    public interface IHistoryBackfill
+    {
+        int Run();
+    }
+}

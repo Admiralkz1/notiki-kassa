@@ -16,7 +16,9 @@ namespace Notikikassa.Core.Security
         Refund,
         ManageBackups,
         /// <summary>Закрыть смену другого сотрудника (владелец).</summary>
-        ManageShifts
+        ManageShifts,
+        /// <summary>Подключение кассы к CRM (регистрация по коду) — владелец.</summary>
+        ManageCrmConnection
     }
 
     public static class Permissions

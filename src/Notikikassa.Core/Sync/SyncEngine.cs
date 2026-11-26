@@ -1,0 +1,267 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Notikikassa.Core.Abstractions;
+using Notikikassa.Core.Domain;
+using Notikikassa.Core.Security;
+using Notikikassa.Core.Services;
+
+namespace Notikikassa.Core.Sync
+{
+    /// <summary>Паузы между повторами отправки: 5 с, 10 с, 20 с … не больше 10 минут, с разбросом ±20 %.</summary>
+    public static class RetryPolicy
+    {
+        public static readonly TimeSpan First = TimeSpan.FromSeconds(5);
+        public static readonly TimeSpan Max = TimeSpan.FromMinutes(10);
+
+        /// <param name="attempts">Сколько попыток уже не удалось (≥ 1).</param>
+        /// <param name="jitter01">Случайное число 0…1 (для тестов — фиксированное).</param>
+        public static TimeSpan Delay(int attempts, double jitter01)
+        {
+            var exp = Math.Min(Math.Max(attempts, 1) - 1, 20);
+            var baseMs = Math.Min(First.TotalMilliseconds * Math.Pow(2, exp), Max.TotalMilliseconds);
+            var factor = 0.8 + 0.4 * Math.Min(Math.Max(jitter01, 0), 1);
+            return TimeSpan.FromMilliseconds(Math.Min(baseMs * factor, Max.TotalMilliseconds));
+        }
+    }
+
+    public enum SyncRunOutcome { NotRegistered, Ok, Offline, Revoked, Error }
+
+    public class SyncRunResult
+    {
+        public SyncRunOutcome Outcome { get; set; }
+        public int Sent { get; set; }
+        public int Acked { get; set; }
+        public int Rejected { get; set; }
+        public string Error { get; set; }
+    }
+
+    /// <summary>Сводка для индикатора и экрана «Подключение к CRM».</summary>
+    public class SyncStatus
+    {
+        public bool Registered { get; set; }
+        public string BaseUrl { get; set; }
+        public string DevicePublicId { get; set; }
+        public bool TerminalBlocked { get; set; }
+        public bool ReconcileRequired { get; set; }
+        public DateTime? LastSyncOkUtc { get; set; }
+        public string LastError { get; set; }
+        public int Pending { get; set; }
+        public IList<RejectedEvent> Rejected { get; set; } = new List<RejectedEvent>();
+    }
+
+    /// <summary>
+    /// Обмен с CRM (план интеграции 6.6, шаг 1.3). Касса работает автономно: ошибки сети, тайм-ауты и 5xx
+    /// ничего не запрещают, события остаются в очереди и уходят позже. Блокировка кассы — только по подтверждённому
+    /// ответу CRM об отзыве (Р11, Р18). События удаляются из очереди только после подтверждения CRM;
+    /// отклонённые не повторяются автоматически и видны владельцу. Пока требуется сверка после восстановления
+    /// копии (Р19), новые события не отправляются: их номера столкнулись бы с уже принятыми.
+    /// </summary>
+    public class SyncEngine
+    {
+        public const int BatchSize = 100;
+        public const int MaxBatchesPerRun = 20;
+        public static readonly TimeSpan AckedRetention = TimeSpan.FromDays(90);
+
+        private readonly IOutboxStore _outbox; private readonly ISyncStateStore _state; private readonly IDeviceKeyStore _keys;
+        private readonly ISyncTransport _transport; private readonly IClock _clock; private readonly IAuditLog _audit;
+        private readonly IHistoryBackfill _backfill; private readonly string _appVersion; private readonly int _schema;
+        private readonly Func<double> _random;
+        private readonly object _gate = new object();
+
+        public SyncEngine(IOutboxStore outbox, ISyncStateStore state, IDeviceKeyStore keys, ISyncTransport transport, IClock clock,
+            IAuditLog audit, IHistoryBackfill backfill, string appVersion, int schema, Func<double> random = null)
+        {
+            _outbox = outbox; _state = state; _keys = keys; _transport = transport; _clock = clock; _audit = audit;
+            _backfill = backfill; _appVersion = appVersion; _schema = schema;
+            var rnd = new Random();
+            _random = random ?? (() => { lock (rnd) return rnd.NextDouble(); });
+        }
+
+        public static string NormalizeBaseUrl(string url)
+        {
+            var u = (url ?? "").Trim().TrimEnd('/');
+            if (!Uri.TryCreate(u, UriKind.Absolute, out var parsed) || parsed.Scheme != Uri.UriSchemeHttps || string.IsNullOrEmpty(parsed.Host))
+                throw new ValidationException("Адрес CRM должен начинаться с https:// (например https://crm-dev.notiki.kz).");
+            return parsed.GetLeftPart(UriPartial.Authority);
+        }
+
+        /// <summary>
+        /// Регистрация кассы по одноразовому коду из CRM (только владелец). Токен сохраняется вне базы; затем в очередь
+        /// добавляется вся прежняя история (Р7) — повторная регистрация ничего не дублирует.
+        /// </summary>
+        public int Enroll(User owner, string baseUrl, string code)
+        {
+            Permissions.Require(owner, Permission.ManageCrmConnection);
+            var url = NormalizeBaseUrl(baseUrl);
+            code = (code ?? "").Trim();
+            if (code.Length == 0) throw new ValidationException("Введите код регистрации из CRM.");
+            if (string.IsNullOrEmpty(_state.TerminalCode))
+                throw new ValidationException("Сначала задайте код кассы («Резервные копии» → «Касса и филиал») — тот же, что в CRM.");
+
+            lock (_gate)
+            {
+                EnrollResult r;
+                try { r = _transport.Enroll(url, code, _state.DatabaseId, _state.TerminalCode, _appVersion, _schema); }
+                catch (SyncTransportException ex) { throw new ValidationException("CRM не зарегистрировала кассу: " + ex.Message); }
+                if (string.IsNullOrEmpty(r.Token)) throw new ValidationException("CRM не выдала токен кассы.");
+
+                _keys.Save(r.Token);
+                _state.BaseUrl = url;
+                _state.DevicePublicId = r.DevicePublicId;
+                _state.TerminalBlocked = false;      // новая регистрация снимает блокировку по отзыву (Р11)
+                _state.ServerTimeOffsetMs = (long)(r.ServerTimeUtc - _clock.UtcNow).TotalMilliseconds;
+                _state.LastSyncError = null;
+                _audit.Write(owner.Id, "crm_enrolled", "terminal", null);
+                return _backfill.Run();
+            }
+        }
+
+        public SyncStatus Status()
+        {
+            var token = SafeLoadToken();
+            return new SyncStatus
+            {
+                Registered = !string.IsNullOrEmpty(token) && !string.IsNullOrEmpty(_state.BaseUrl),
+                BaseUrl = _state.BaseUrl, DevicePublicId = _state.DevicePublicId, TerminalBlocked = _state.TerminalBlocked,
+                ReconcileRequired = _state.ReconcileRequired, LastSyncOkUtc = _state.LastSyncOkUtc, LastError = _state.LastSyncError,
+                Pending = _outbox.PendingCount(), Rejected = _outbox.Rejected(50)
+            };
+        }
+
+        /// <summary>Один цикл обмена: heartbeat, затем пакеты событий. Вызывается фоновым агентом каждые 30 с и кнопкой «Синхронизировать сейчас».</summary>
+        public SyncRunResult RunOnce()
+        {
+            lock (_gate)
+            {
+                var token = SafeLoadToken();
+                if (string.IsNullOrEmpty(token) || string.IsNullOrEmpty(_state.BaseUrl)) return new SyncRunResult { Outcome = SyncRunOutcome.NotRegistered };
+                var cred = new SyncCredentials
+                {
+                    BaseUrl = _state.BaseUrl, Token = token, DatabaseId = _state.DatabaseId, TerminalCode = _state.TerminalCode,
+                    AppVersion = _appVersion, Schema = _schema
+                };
+                var result = new SyncRunResult { Outcome = SyncRunOutcome.Ok };
+                try
+                {
+                    var localMax = _outbox.LocalMaxSeq();
+                    var hb = _transport.Heartbeat(cred, new HeartbeatRequest { LocalMaxSeq = localMax, Pending = _outbox.PendingCount(), LastError = _state.LastSyncError });
+                    _state.ServerTimeOffsetMs = (long)(hb.ServerTimeUtc - _clock.UtcNow).TotalMilliseconds;
+                    ApplyReconcile(hb.ReconcileRequired, hb.MaxSeq, localMax);
+                    if (!_state.ReconcileRequired) SendBatches(cred, result);
+                    _state.LastSyncOkUtc = _clock.UtcNow;
+                    _state.LastSyncError = result.Error;
+                }
+                catch (SyncTransportException ex) { HandleFailure(ex, result); }
+                PruneIfDue();
+                return result;
+            }
+        }
+
+        private void ApplyReconcile(bool crmSaysReconcile, long crmMaxSeq, long localMax)
+        {
+            var needed = crmSaysReconcile || crmMaxSeq > localMax;
+            if (needed && !_state.ReconcileRequired)
+            {
+                _state.ReconcileRequired = true;
+                _audit.Write(null, "reconcile_required", "terminal", null);
+            }
+            else if (!needed && _state.ReconcileRequired)
+            {
+                // Сверять нечего: CRM не получала событий новее, чем есть в этой базе (план 6.7). Иначе — только полная сверка (шаг 1.4).
+                _state.ReconcileRequired = false;
+                _audit.Write(null, "reconcile_not_needed", "terminal", null);
+            }
+        }
+
+        private void SendBatches(SyncCredentials cred, SyncRunResult result)
+        {
+            for (var b = 0; b < MaxBatchesPerRun; b++)
+            {
+                var due = _outbox.TakeDue(_clock.UtcNow, BatchSize);
+                if (due.Count == 0) return;
+                EventsResult response;
+                try { response = _transport.SendEvents(cred, due); }
+                catch (SyncTransportException ex) when (ex.Kind == SyncFailureKind.Transient || ex.Kind == SyncFailureKind.Refused)
+                {
+                    foreach (var e in due) Retry(e, ex.Message);
+                    if (ex.Kind == SyncFailureKind.Transient) throw;
+                    result.Error = ex.Message;
+                    return;
+                }
+
+                result.Sent += due.Count;
+                var byUid = response.Results.Where(r => r.EventUid != null).GroupBy(r => r.EventUid).ToDictionary(g => g.Key, g => g.Last());
+                var stop = false;
+                foreach (var e in due)
+                {
+                    if (!byUid.TryGetValue(e.EventUid, out var r)) { Retry(e, "CRM не ответила по этому событию."); continue; }
+                    switch (r.Status)
+                    {
+                        case EventResultStatus.Accepted:
+                        case EventResultStatus.Duplicate:
+                        case EventResultStatus.PendingDependency:
+                            _outbox.MarkAcked(e.EventUid, _clock.UtcNow); result.Acked++; break;
+                        case EventResultStatus.Rejected:
+                        case EventResultStatus.Conflict:
+                            _outbox.MarkRejected(e.EventUid, Describe(r)); result.Rejected++; break;
+                        case EventResultStatus.SeqConflict:
+                            // Номер уже занят в CRM: база восстановлена из копии. Отправку останавливаем до сверки (Р19).
+                            Retry(e, Describe(r));
+                            if (!_state.ReconcileRequired) { _state.ReconcileRequired = true; _audit.Write(null, "reconcile_required", "terminal", null); }
+                            stop = true; break;
+                        default:
+                            Retry(e, Describe(r)); break;
+                    }
+                }
+                if (stop || due.Count < BatchSize) return;
+            }
+        }
+
+        private void HandleFailure(SyncTransportException ex, SyncRunResult result)
+        {
+            result.Error = ex.Message;
+            switch (ex.Kind)
+            {
+                case SyncFailureKind.Revoked:
+                    result.Outcome = SyncRunOutcome.Revoked;
+                    if (!_state.TerminalBlocked)
+                    {
+                        // Только подтверждённый ответ CRM запрещает продажи и возвраты; данные и очередь сохраняются (Р11, Р18).
+                        _state.TerminalBlocked = true;
+                        _audit.Write(null, "terminal_revoked_received", "terminal", null);
+                    }
+                    break;
+                case SyncFailureKind.Transient:
+                    result.Outcome = SyncRunOutcome.Offline;
+                    break;
+                default:
+                    result.Outcome = SyncRunOutcome.Error;
+                    break;
+            }
+            _state.LastSyncError = ex.Message;
+        }
+
+        private void Retry(OutboxEvent e, string error)
+        {
+            var attempts = e.Attempts + 1;
+            _outbox.MarkRetry(e.EventUid, attempts, _clock.UtcNow + RetryPolicy.Delay(attempts, _random()), error);
+        }
+
+        private void PruneIfDue()
+        {
+            var last = _state.LastPruneUtc;
+            if (last.HasValue && _clock.UtcNow - last.Value < TimeSpan.FromDays(1)) return;
+            _outbox.PruneAcked(_clock.UtcNow - AckedRetention);
+            _state.LastPruneUtc = _clock.UtcNow;
+        }
+
+        private string SafeLoadToken()
+        {
+            try { return _keys.Load(); } catch (Exception) { return null; }
+        }
+
+        private static string Describe(EventResult r) =>
+            string.IsNullOrEmpty(r.Code) ? (r.Message ?? r.Status.ToString()) : r.Code + (string.IsNullOrEmpty(r.Message) ? "" : ": " + r.Message);
+    }
+}
