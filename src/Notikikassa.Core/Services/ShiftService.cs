@@ -12,6 +12,20 @@ namespace Notikikassa.Core.Services
 
         public ShiftService(IShiftRepository shifts, IAuditLog audit, IClock clock) { _shifts = shifts; _audit = audit; _clock = clock; }
 
+        /// <summary>
+        /// Проверка повторного ввода пароля. На кассе, отозванной в CRM, закрыть смену и изъять наличные может только
+        /// владелец после повторного ввода пароля (Р18); сама проверка режима — в транзакции репозитория.
+        /// </summary>
+        public AuthService Reauth { get; set; }
+
+        private bool Reauthenticate(User actor, string password)
+        {
+            if (password == null) return false;
+            if (Reauth == null) throw new System.InvalidOperationException("Повторная проверка пароля не настроена.");
+            Reauth.Reauthenticate(actor, password, "revoked_terminal");
+            return true;
+        }
+
         public Shift GetOpen(User actor)
         {
             Permissions.Require(actor, Permission.CreateSale);
@@ -46,10 +60,11 @@ namespace Notikikassa.Core.Services
         /// </summary>
         public static bool CanSeeExpectedBeforeClose(User actor) => Permissions.Has(actor, Permission.ViewAllSales);
 
-        public CashMovement CashIn(User actor, Money amount, string reason) => Move(actor, CashMovementType.CashIn, amount, reason);
-        public CashMovement CashOut(User actor, Money amount, string reason) => Move(actor, CashMovementType.CashOut, amount, reason);
+        public CashMovement CashIn(User actor, Money amount, string reason) => Move(actor, CashMovementType.CashIn, amount, reason, null);
+        /// <param name="reauthPassword">Пароль для повторной проверки (нужен владельцу на отозванной кассе); null — без проверки.</param>
+        public CashMovement CashOut(User actor, Money amount, string reason, string reauthPassword = null) => Move(actor, CashMovementType.CashOut, amount, reason, reauthPassword);
 
-        private CashMovement Move(User actor, CashMovementType type, Money amount, string reason)
+        private CashMovement Move(User actor, CashMovementType type, Money amount, string reason, string reauthPassword)
         {
             Permissions.Require(actor, Permission.CreateSale);
             reason = (reason ?? "").Trim();
@@ -61,8 +76,10 @@ namespace Notikikassa.Core.Services
             var now = _clock.UtcNow;
             var m = new CashMovement { ShiftId = shift.Id, UserId = actor.Id, Type = type, Amount = amount, Reason = reason, CreatedAt = now };
             // Остаток для изъятия и открытость смены repository перепроверяет внутри транзакции; аудит — в той же транзакции.
+            var reauth = Reauthenticate(actor, reauthPassword);
             m.Id = _shifts.AddMovement(m, new AuditRecord
             {
+                Reauthenticated = reauth,
                 UserId = actor.Id, Action = type == CashMovementType.CashIn ? "cash_in" : "cash_out", EntityType = "shift", EntityId = shift.Id, CreatedAt = now
             });
             return m;
@@ -103,26 +120,26 @@ namespace Notikikassa.Core.Services
         }
 
         /// <summary>Закрытие своей смены с фактической суммой наличных.</summary>
-        public Shift Close(User actor, Money actualCash)
+        public Shift Close(User actor, Money actualCash, string reauthPassword = null)
         {
             Permissions.Require(actor, Permission.CreateSale);
             var s = _shifts.GetOpenForUser(actor.Id) ?? throw new ValidationException("Нет открытой смены.");
-            return CloseInternal(actor, s, actualCash, "shift_closed");
+            return CloseInternal(actor, s, actualCash, "shift_closed", reauthPassword);
         }
 
         /// <summary>
         /// Владелец закрывает смену другого сотрудника (например, отключённого или ушедшего) по фактическому пересчёту.
         /// Смена остаётся сменой этого сотрудника; в аудите исполнителем записывается владелец.
         /// </summary>
-        public Shift CloseShiftOf(User owner, long shiftId, Money actualCash)
+        public Shift CloseShiftOf(User owner, long shiftId, Money actualCash, string reauthPassword = null)
         {
             Permissions.Require(owner, Permission.ManageShifts);
             var s = _shifts.GetById(shiftId) ?? throw new ValidationException("Смена не найдена.");
             if (s.Status != ShiftStatus.Open) throw new ValidationException("Смена уже закрыта.");
-            return CloseInternal(owner, s, actualCash, s.CashierId == owner.Id ? "shift_closed" : "shift_closed_by_owner");
+            return CloseInternal(owner, s, actualCash, s.CashierId == owner.Id ? "shift_closed" : "shift_closed_by_owner", reauthPassword);
         }
 
-        private Shift CloseInternal(User actor, Shift s, Money actualCash, string action)
+        private Shift CloseInternal(User actor, Shift s, Money actualCash, string action, string reauthPassword)
         {
             if (actualCash.Minor < 0) throw new ValidationException("Фактическая сумма не может быть отрицательной.");
             var expected = Expected(s);
@@ -130,7 +147,8 @@ namespace Notikikassa.Core.Services
             s.ExpectedClosingAmount = expected; s.ActualClosingAmount = actualCash; s.Difference = actualCash - expected;
             s.ClosedAt = now; s.Status = ShiftStatus.Closed;
             // Репозиторий заново считает ожидаемую сумму внутри транзакции и откажет, если она изменилась.
-            _shifts.Close(s, new AuditRecord { UserId = actor.Id, Action = action, EntityType = "shift", EntityId = s.Id, CreatedAt = now });
+            var reauth = Reauthenticate(actor, reauthPassword);
+            _shifts.Close(s, new AuditRecord { UserId = actor.Id, Action = action, EntityType = "shift", EntityId = s.Id, CreatedAt = now, Reauthenticated = reauth });
             return s;
         }
     }

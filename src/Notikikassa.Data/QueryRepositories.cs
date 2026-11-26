@@ -5,7 +5,6 @@ using Notikikassa.Core;
 using Notikikassa.Core.Abstractions;
 using Notikikassa.Core.Domain;
 using Notikikassa.Core.Services;
-using Newtonsoft.Json.Linq;
 
 namespace Notikikassa.Data
 {
@@ -113,31 +112,6 @@ namespace Notikikassa.Data
 
     public class RefundRepository : IRefundRepository
     {
-        private static void EnqueueRefundEvent(SQLiteConnection c, Refund refund)
-        {
-            var userUid = OutboxWriter.Uid(c, "users", refund.UserId);
-            var items = new JArray();
-            foreach (var i in refund.Items)
-                items.Add(new JObject
-                {
-                    ["item_uid"] = i.Uid,
-                    ["sale_item_uid"] = OutboxWriter.Uid(c, "sale_items", i.SaleItemId),
-                    ["quantity"] = i.Quantity,
-                    ["amount"] = i.Amount.Minor
-                });
-            OutboxWriter.Enqueue(c, SyncEventTypes.RefundCreated, refund.Uid, userUid, refund.CreatedAt, new JObject
-            {
-                ["refund_uid"] = refund.Uid,
-                ["original_sale_uid"] = OutboxWriter.Uid(c, "sales", refund.OriginalSaleId),
-                ["user_uid"] = userUid,
-                ["shift_uid"] = OutboxWriter.Uid(c, "kassa_shifts", refund.ShiftId),
-                ["reason"] = refund.Reason,
-                ["amount"] = refund.Amount.Minor,
-                ["payment_method"] = SaleRepository.Method(refund.PaymentMethod),
-                ["items"] = items
-            });
-        }
-
         private readonly Db _db;
         public RefundRepository(Db db) { _db = db; }
 
@@ -151,6 +125,7 @@ namespace Notikikassa.Data
                 using (var begin = Sql.Cmd(c, "BEGIN IMMEDIATE")) begin.ExecuteNonQuery();
                 try
                 {
+                    KassaGuard.Check(c, KassaOperation.Refund, audit);
                     // Смена возврата (если указана) должна быть открыта в момент записи.
                     if (refund.ShiftId.HasValue && Sql.Scalar(c, "SELECT COUNT(*) FROM kassa_shifts WHERE id=@s AND status='open'", "@s", refund.ShiftId.Value) != 1)
                         throw new ValidationException("Смена кассы закрыта. Откройте смену и повторите возврат.");
@@ -179,7 +154,7 @@ namespace Notikikassa.Data
                         i.RefundId = refund.Id;
                     }
                     AuditWriter.Write(c, audit, refund.Id); // в той же транзакции
-                    EnqueueRefundEvent(c, refund);
+                    SyncEventBuilder.Refund(c, refund.Id);
                     using (var commit = Sql.Cmd(c, "COMMIT")) commit.ExecuteNonQuery();
                 }
                 catch

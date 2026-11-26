@@ -1,0 +1,150 @@
+using System;
+using System.Data.SQLite;
+using Newtonsoft.Json.Linq;
+
+namespace Notikikassa.Data
+{
+    /// <summary>
+    /// Строит события формата v1 по записям базы (в переданном соединении — внутри транзакции операции) и ставит их
+    /// в sync_outbox. Один и тот же код используется для текущих операций и для выгрузки истории, поэтому формат
+    /// не расходится. Эталон формата — docs/SYNC_EVENTS.md и docs/pos-api/fixtures/events-batch-v1.json в CRM.
+    /// </summary>
+    internal static class SyncEventBuilder
+    {
+        public static void ShiftOpened(SQLiteConnection c, long shiftId, long? actorUserId)
+        {
+            using (var cmd = Sql.Cmd(c, "SELECT s.uid, u.uid, s.opening_amount_minor, s.opened_at FROM kassa_shifts s JOIN users u ON u.id = s.cashier_id WHERE s.id=@id", "@id", shiftId))
+            using (var r = cmd.ExecuteReader())
+            {
+                if (!r.Read()) throw new InvalidOperationException("Смена не найдена для события.");
+                var shiftUid = r.GetString(0); var cashierUid = r.GetString(1); var openedAt = r.GetString(3);
+                OutboxWriter.Enqueue(c, SyncEventTypes.ShiftOpened, shiftUid, OutboxWriter.Uid(c, "users", actorUserId) ?? cashierUid, Db.ParseIso(openedAt), new JObject
+                {
+                    ["shift_uid"] = shiftUid,
+                    ["cashier_uid"] = cashierUid,
+                    ["opening_amount"] = r.GetInt64(2),
+                    ["opened_at"] = openedAt,
+                    ["opened_via"] = "local"
+                });
+            }
+        }
+
+        /// <param name="closedByUserId">Кто закрыл; null — неизвестно (выгрузка истории).</param>
+        public static void ShiftClosed(SQLiteConnection c, long shiftId, long? closedByUserId)
+        {
+            using (var cmd = Sql.Cmd(c, @"SELECT s.uid, u.uid, s.expected_closing_amount_minor, s.actual_closing_amount_minor, s.difference_minor, s.closed_at
+                                         FROM kassa_shifts s JOIN users u ON u.id = s.cashier_id WHERE s.id=@id AND s.status='closed'", "@id", shiftId))
+            using (var r = cmd.ExecuteReader())
+            {
+                if (!r.Read()) throw new InvalidOperationException("Закрытая смена не найдена для события.");
+                var shiftUid = r.GetString(0); var closedAt = r.GetString(5);
+                var closedBy = OutboxWriter.Uid(c, "users", closedByUserId);
+                OutboxWriter.Enqueue(c, SyncEventTypes.ShiftClosed, shiftUid, closedBy, Db.ParseIso(closedAt), new JObject
+                {
+                    ["shift_uid"] = shiftUid,
+                    ["cashier_uid"] = r.GetString(1),
+                    ["expected_amount"] = r.GetInt64(2),
+                    ["actual_amount"] = r.GetInt64(3),
+                    ["difference"] = r.GetInt64(4),
+                    ["close_mode"] = "counted_local",
+                    ["closed_by_uid"] = closedBy,
+                    ["closed_at"] = closedAt
+                });
+            }
+        }
+
+        public static void CashMovement(SQLiteConnection c, long movementId)
+        {
+            using (var cmd = Sql.Cmd(c, @"SELECT m.uid, s.uid, u.uid, m.type, m.amount_minor, m.reason, m.created_at
+                                         FROM kassa_movements m JOIN kassa_shifts s ON s.id = m.shift_id JOIN users u ON u.id = m.user_id WHERE m.id=@id", "@id", movementId))
+            using (var r = cmd.ExecuteReader())
+            {
+                if (!r.Read()) throw new InvalidOperationException("Движение денег не найдено для события.");
+                var uid = r.GetString(0); var userUid = r.GetString(2);
+                OutboxWriter.Enqueue(c, SyncEventTypes.CashMovementRecorded, uid, userUid, Db.ParseIso(r.GetString(6)), new JObject
+                {
+                    ["movement_uid"] = uid,
+                    ["shift_uid"] = r.GetString(1),
+                    ["user_uid"] = userUid,
+                    ["direction"] = r.GetString(3) == "kassa_in" ? "in" : "out",
+                    ["amount"] = r.GetInt64(4),
+                    ["reason"] = r.GetString(5)
+                });
+            }
+        }
+
+        public static void Sale(SQLiteConnection c, long saleId)
+        {
+            JObject payload; string saleUid, cashierUid, completedAt;
+            using (var cmd = Sql.Cmd(c, @"SELECT s.uid, s.sale_number, sh.uid, u.uid, s.subtotal_minor, s.discount_percent_bp, s.discount_minor, s.total_minor, s.payment_method, s.completed_at
+                                         FROM sales s JOIN kassa_shifts sh ON sh.id = s.shift_id JOIN users u ON u.id = s.cashier_id WHERE s.id=@id", "@id", saleId))
+            using (var r = cmd.ExecuteReader())
+            {
+                if (!r.Read()) throw new InvalidOperationException("Продажа не найдена для события.");
+                saleUid = r.GetString(0); cashierUid = r.GetString(3); completedAt = r.GetString(9);
+                payload = new JObject
+                {
+                    ["sale_uid"] = saleUid,
+                    ["sale_number"] = r.GetString(1),
+                    ["shift_uid"] = r.GetString(2),
+                    ["cashier_uid"] = cashierUid,
+                    ["subtotal"] = r.GetInt64(4),
+                    ["discount_bp"] = r.GetInt64(5),
+                    ["discount"] = r.GetInt64(6),
+                    ["total"] = r.GetInt64(7),
+                    ["payment_method"] = r.GetString(8),
+                    ["completed_at"] = completedAt
+                };
+            }
+            var items = new JArray();
+            using (var cmd = Sql.Cmd(c, @"SELECT si.uid, ci.uid, si.item_name_snapshot, si.item_type_snapshot, si.sku_snapshot, si.quantity, si.unit_price_minor, si.unit_cost_minor, si.line_total_minor
+                                         FROM sale_items si JOIN catalog_items ci ON ci.id = si.catalog_item_id WHERE si.sale_id=@id ORDER BY si.id", "@id", saleId))
+            using (var r = cmd.ExecuteReader())
+                while (r.Read())
+                    items.Add(new JObject
+                    {
+                        ["item_uid"] = r.GetString(0),
+                        ["catalog_item_uid"] = r.GetString(1),
+                        ["name"] = r.GetString(2),
+                        ["type"] = r.GetString(3),
+                        ["sku"] = r.IsDBNull(4) ? JValue.CreateNull() : (JToken)r.GetString(4),
+                        ["quantity"] = r.GetInt64(5),
+                        ["unit_price"] = r.GetInt64(6),
+                        ["unit_cost"] = r.IsDBNull(7) ? JValue.CreateNull() : (JToken)r.GetInt64(7),
+                        ["line_total"] = r.GetInt64(8)
+                    });
+            payload["items"] = items;
+            OutboxWriter.Enqueue(c, SyncEventTypes.SaleCompleted, saleUid, cashierUid, Db.ParseIso(completedAt), payload);
+        }
+
+        public static void Refund(SQLiteConnection c, long refundId)
+        {
+            JObject payload; string refundUid, userUid, createdAt;
+            using (var cmd = Sql.Cmd(c, @"SELECT rf.uid, s.uid, u.uid, sh.uid, rf.reason, rf.amount_minor, rf.payment_method, rf.created_at
+                                         FROM refunds rf JOIN sales s ON s.id = rf.original_sale_id JOIN users u ON u.id = rf.user_id
+                                         LEFT JOIN kassa_shifts sh ON sh.id = rf.shift_id WHERE rf.id=@id", "@id", refundId))
+            using (var r = cmd.ExecuteReader())
+            {
+                if (!r.Read()) throw new InvalidOperationException("Возврат не найден для события.");
+                refundUid = r.GetString(0); userUid = r.GetString(2); createdAt = r.GetString(7);
+                payload = new JObject
+                {
+                    ["refund_uid"] = refundUid,
+                    ["original_sale_uid"] = r.GetString(1),
+                    ["user_uid"] = userUid,
+                    ["shift_uid"] = r.IsDBNull(3) ? JValue.CreateNull() : (JToken)r.GetString(3),
+                    ["reason"] = r.GetString(4),
+                    ["amount"] = r.GetInt64(5),
+                    ["payment_method"] = r.GetString(6)
+                };
+            }
+            var items = new JArray();
+            using (var cmd = Sql.Cmd(c, "SELECT ri.uid, si.uid, ri.quantity, ri.amount_minor FROM refund_items ri JOIN sale_items si ON si.id = ri.sale_item_id WHERE ri.refund_id=@id ORDER BY ri.id", "@id", refundId))
+            using (var r = cmd.ExecuteReader())
+                while (r.Read())
+                    items.Add(new JObject { ["item_uid"] = r.GetString(0), ["sale_item_uid"] = r.GetString(1), ["quantity"] = r.GetInt64(2), ["amount"] = r.GetInt64(3) });
+            payload["items"] = items;
+            OutboxWriter.Enqueue(c, SyncEventTypes.RefundCreated, refundUid, userUid, Db.ParseIso(createdAt), payload);
+        }
+    }
+}

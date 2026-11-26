@@ -393,6 +393,22 @@ namespace Notikikassa.Data
                 cmd.Parameters.AddWithValue("@c", Db.Iso(_clock.UtcNow));
                 cmd.ExecuteNonQuery();
             }
+            // Касса, подключённая к CRM: восстановленная копия может не содержать операций, уже принятых CRM. До сверки с CRM
+            // денежные операции запрещены (решение Р19, план 6.7); если сверять нечего, флаг снимется при первом обмене.
+            using (var c = _db.Open())
+            using (var cmd = c.CreateCommand())
+            {
+                cmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='app_meta'";
+                if (Convert.ToInt64(cmd.ExecuteScalar()) == 1)
+                {
+                    cmd.CommandText = "SELECT COALESCE((SELECT value FROM app_meta WHERE key='crm_device_public_id'),'')";
+                    if ((string)cmd.ExecuteScalar() != "")
+                    {
+                        cmd.CommandText = "INSERT INTO app_meta(key,value) VALUES('reconcile_required','1') ON CONFLICT(key) DO UPDATE SET value='1'";
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+            }
             SQLiteConnection.ClearAllPools();
         }
 
