@@ -63,7 +63,7 @@ namespace Notikikassa.Core.Tests
         {
             public Func<IList<OutboxEvent>, EventsResult> OnEvents;
             public SyncTransportException HeartbeatFails, EventsFail;
-            public long CrmMaxSeq; public bool CrmReconcile;
+            public long CrmMaxSeq; public bool CrmReconcile { get; set; }
             public List<int> BatchSizes = new List<int>();
             public HeartbeatRequest LastHeartbeat;
             public EnrollResult Enroll(string baseUrl, string code, string databaseId, string terminalCode, string appVersion, int schema)

@@ -238,7 +238,7 @@ namespace Notikikassa.Data.Tests
 
                 e.Engine.RunOnce();                                     // CRM знает больше: сверка остаётся обязательной (шаг 1.4)
                 Assert.True(e.State.ReconcileRequired);
-                Assert.Empty(e.Crm.Received.Where(x => x.Seq > 2));
+                Assert.DoesNotContain(e.Crm.Received, x => x.Seq > 2);
 
                 // Если бы CRM ничего нового не получала, флаг снялся бы.
                 e.Crm.MaxSeq = 0;
