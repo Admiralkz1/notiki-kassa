@@ -26,6 +26,12 @@ namespace Notikikassa.Data.Tests
             }
         }
 
+        private static JObject Raw(string json)
+        {
+            using (var reader = new Newtonsoft.Json.JsonTextReader(new System.IO.StringReader(json)) { DateParseHandling = Newtonsoft.Json.DateParseHandling.None })
+                return JObject.Load(reader);
+        }
+
         private static HttpResponseMessage Json(HttpStatusCode code, string json) =>
             new HttpResponseMessage(code) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 
@@ -49,7 +55,7 @@ namespace Notikikassa.Data.Tests
             Assert.Equal("https://crm-dev.notiki.kz/api/pos/v1/events", h.Last.RequestUri.ToString());
             Assert.Equal("Bearer", h.Last.Headers.Authorization.Scheme);
             Assert.Equal("tok", h.Last.Headers.Authorization.Parameter);
-            var body = JObject.Parse(h.LastBody);
+            var body = Raw(h.LastBody); // строки дат — как отправлены, без перевода в DateTime
             Assert.Equal(payload, (string)body["events"][0]["payload"]);          // строка, а не объект
             Assert.Equal("2026-11-26T08:00:00.000Z", (string)body["events"][0]["occurred_at"]);
             Assert.Equal("A1", (string)body["terminal_code"]);
