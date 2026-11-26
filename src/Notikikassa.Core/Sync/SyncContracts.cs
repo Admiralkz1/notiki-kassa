@@ -78,6 +78,38 @@ namespace Notikikassa.Core.Sync
         public List<EventResult> Results { get; } = new List<EventResult>();
     }
 
+    /// <summary>Строка ленты изменений CRM (GET /changes): текущее состояние категории, позиции, сотрудника или алиаса.</summary>
+    public class ChangeItem
+    {
+        /// <summary>category | catalog_item | staff | catalog_alias.</summary>
+        public string Type { get; set; }
+        public string Uid { get; set; }
+        public string Name { get; set; }
+        public int SortOrder { get; set; }
+        public bool IsActive { get; set; }
+        public string CategoryUid { get; set; }
+        /// <summary>product | service.</summary>
+        public string ItemType { get; set; }
+        public string Description { get; set; }
+        public string Sku { get; set; }
+        public string Barcode { get; set; }
+        public long SalePrice { get; set; }
+        public long? PurchasePrice { get; set; }
+        /// <summary>owner | cashier.</summary>
+        public string Role { get; set; }
+        /// <summary>Сотрудник активен и допущен к этой кассе.</summary>
+        public bool Allowed { get; set; }
+        public string LocalUid { get; set; }
+        public string ItemUid { get; set; }
+    }
+
+    public class ChangesPage
+    {
+        public List<ChangeItem> Items { get; } = new List<ChangeItem>();
+        public long NextCursor { get; set; }
+        public bool HasMore { get; set; }
+    }
+
     public enum SyncFailureKind
     {
         /// <summary>Нет сети, тайм-аут, обрыв, 5xx, 429 — касса работает автономно и повторит позже.</summary>
@@ -107,6 +139,25 @@ namespace Notikikassa.Core.Sync
         EnrollResult Enroll(string baseUrl, string code, string databaseId, string terminalCode, string appVersion, int schema);
         HeartbeatResult Heartbeat(SyncCredentials credentials, HeartbeatRequest request);
         EventsResult SendEvents(SyncCredentials credentials, IList<OutboxEvent> events);
+        /// <summary>Первичный импорт: тело — готовый JSON (с database_id).</summary>
+        void SendCatalogImport(SyncCredentials credentials, string bodyJson);
+        void SendStaffImport(SyncCredentials credentials, string bodyJson);
+        ChangesPage GetChanges(SyncCredentials credentials, long cursor, int limit);
+    }
+
+    /// <summary>Применение ленты изменений (реализация — Notikikassa.Data): страница и курсор — одной транзакцией.</summary>
+    public interface IChangeFeedStore
+    {
+        long Cursor { get; }
+        /// <summary>Применяет страницу целиком и сохраняет курсор в той же транзакции; при ошибке не меняется ничего.</summary>
+        void ApplyPage(IList<ChangeItem> items, long nextCursor);
+    }
+
+    /// <summary>Данные первичного импорта каталога и сотрудников (без фото, без хешей паролей и PIN).</summary>
+    public interface IImportSource
+    {
+        string CatalogImportJson(string databaseId);
+        string StaffImportJson(string databaseId);
     }
 
     /// <summary>Очередь sync_outbox (реализация — Notikikassa.Data).</summary>
@@ -136,6 +187,8 @@ namespace Notikikassa.Core.Sync
         string LastSyncError { get; set; }
         long ServerTimeOffsetMs { get; set; }
         DateTime? LastPruneUtc { get; set; }
+        /// <summary>Первичный импорт каталога и сотрудников уже принят CRM.</summary>
+        bool ImportSent { get; set; }
         string DatabaseId { get; }
         string TerminalCode { get; }
     }

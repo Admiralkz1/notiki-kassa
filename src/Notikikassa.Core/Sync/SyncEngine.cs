@@ -33,6 +33,7 @@ namespace Notikikassa.Core.Sync
         public int Sent { get; set; }
         public int Acked { get; set; }
         public int Rejected { get; set; }
+        public int ChangesApplied { get; set; }
         public string Error { get; set; }
     }
 
@@ -61,17 +62,22 @@ namespace Notikikassa.Core.Sync
     {
         public const int BatchSize = 100;
         public const int MaxBatchesPerRun = 20;
+        public const int ChangesPageSize = 500;
+        public const int MaxChangePagesPerRun = 20;
         public static readonly TimeSpan AckedRetention = TimeSpan.FromDays(90);
 
         private readonly IOutboxStore _outbox; private readonly ISyncStateStore _state; private readonly IDeviceKeyStore _keys;
         private readonly ISyncTransport _transport; private readonly IClock _clock; private readonly IAuditLog _audit;
         private readonly IHistoryBackfill _backfill; private readonly string _appVersion; private readonly int _schema;
         private readonly Func<double> _random;
+        private readonly IChangeFeedStore _changes; private readonly IImportSource _imports;
         private readonly object _gate = new object();
 
         public SyncEngine(IOutboxStore outbox, ISyncStateStore state, IDeviceKeyStore keys, ISyncTransport transport, IClock clock,
-            IAuditLog audit, IHistoryBackfill backfill, string appVersion, int schema, Func<double> random = null)
+            IAuditLog audit, IHistoryBackfill backfill, string appVersion, int schema, Func<double> random = null,
+            IChangeFeedStore changes = null, IImportSource imports = null)
         {
+            _changes = changes; _imports = imports;
             _outbox = outbox; _state = state; _keys = keys; _transport = transport; _clock = clock; _audit = audit;
             _backfill = backfill; _appVersion = appVersion; _schema = schema;
             var rnd = new Random();
@@ -149,6 +155,10 @@ namespace Notikikassa.Core.Sync
                     _state.ServerTimeOffsetMs = (long)(hb.ServerTimeUtc - _clock.UtcNow).TotalMilliseconds;
                     ApplyReconcile(hb.ReconcileRequired, hb.MaxSeq, localMax);
                     if (!_state.ReconcileRequired) SendBatches(cred, result);
+                    // Порядок цикла (план 6.6): heartbeat → события → (однократный импорт) → лента изменений → команды.
+                    // Лента применяется и в режиме сверки: каталог и сотрудники нужны для восстановления записей (6.7).
+                    SendImportsOnce(cred, result);
+                    PullChanges(cred, result);
                     _state.LastSyncOkUtc = _clock.UtcNow;
                     _state.LastSyncError = result.Error;
                 }
@@ -215,6 +225,50 @@ namespace Notikikassa.Core.Sync
                     }
                 }
                 if (stop || due.Count < BatchSize) return;
+            }
+        }
+
+        /// <summary>
+        /// Первичный импорт каталога и сотрудников (план 8.2) — один раз после регистрации. CRM кладёт каталог в черновик,
+        /// рабочий каталог меняется только после одобрения владельцем. Отказ CRM не мешает остальному обмену; повтор — в следующем цикле.
+        /// </summary>
+        private void SendImportsOnce(SyncCredentials cred, SyncRunResult result)
+        {
+            if (_imports == null || _state.ImportSent) return;
+            try
+            {
+                _transport.SendStaffImport(cred, _imports.StaffImportJson(cred.DatabaseId));
+                _transport.SendCatalogImport(cred, _imports.CatalogImportJson(cred.DatabaseId));
+                _state.ImportSent = true;
+                _audit.Write(null, "crm_import_sent", "terminal", null);
+            }
+            catch (SyncTransportException ex) when (ex.Kind == SyncFailureKind.Refused)
+            {
+                result.Error = "Импорт каталога в CRM: " + ex.Message;
+            }
+        }
+
+        /// <summary>
+        /// Лента изменений CRM (план 6.6): каждая страница применяется одной транзакцией вместе с курсором; потерянный
+        /// ответ просто повторяет страницу. Ошибка применения не сдвигает курсор и видна владельцу.
+        /// </summary>
+        private void PullChanges(SyncCredentials cred, SyncRunResult result)
+        {
+            if (_changes == null) return;
+            for (var p = 0; p < MaxChangePagesPerRun; p++)
+            {
+                ChangesPage page;
+                try { page = _transport.GetChanges(cred, _changes.Cursor, ChangesPageSize); }
+                catch (SyncTransportException ex) when (ex.Kind == SyncFailureKind.Refused) { result.Error = "Лента изменений CRM: " + ex.Message; return; }
+                if (page.Items.Count == 0 && page.NextCursor <= _changes.Cursor) return;
+                try { _changes.ApplyPage(page.Items, page.NextCursor); }
+                catch (Exception ex) when (!(ex is SyncTransportException))
+                {
+                    result.Error = "Изменения из CRM не применены: " + ex.Message;
+                    return;
+                }
+                result.ChangesApplied += page.Items.Count;
+                if (!page.HasMore) return;
             }
         }
 

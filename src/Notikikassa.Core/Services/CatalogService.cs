@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Notikikassa.Core.Abstractions;
@@ -18,6 +19,19 @@ namespace Notikikassa.Core.Services
             _categories = categories; _items = items; _audit = audit; _clock = clock;
         }
 
+        /// <summary>
+        /// Каталог управляется CRM (план 8.2, п. 5): после одобрения импорта каталог меняется только в CRM и приходит лентой
+        /// изменений; локальная правка запрещена и здесь, а не только в интерфейсе.
+        /// </summary>
+        public Func<bool> CatalogManaged { get; set; }
+
+        public bool IsManaged => CatalogManaged != null && CatalogManaged();
+
+        private void RequireLocalEditing()
+        {
+            if (IsManaged) throw new ValidationException("Каталог управляется в CRM: изменения вносятся там и приходят на кассу автоматически.");
+        }
+
         public IList<Category> ListCategories(User actor, bool includeInactive = false)
         {
             Permissions.Require(actor, Permission.ViewCatalog);
@@ -27,6 +41,7 @@ namespace Notikikassa.Core.Services
         public Category SaveCategory(User actor, Category c)
         {
             Permissions.Require(actor, Permission.ManageCatalog);
+            RequireLocalEditing();
             c.Name = (c.Name ?? "").Trim();
             if (c.Name.Length == 0) throw new ValidationException("Укажите название категории.");
             if (_categories.NameExists(c.Name, c.Id == 0 ? (long?)null : c.Id)) throw new ValidationException("Категория с таким названием уже есть.");
@@ -48,6 +63,7 @@ namespace Notikikassa.Core.Services
         public CatalogItem Save(User actor, CatalogItem item)
         {
             Permissions.Require(actor, Permission.ManageCatalog);
+            RequireLocalEditing();
             Validate(item);
             var cat = _categories.GetById(item.CategoryId);
             if (cat == null) throw new ValidationException("Выберите категорию.");
@@ -62,6 +78,7 @@ namespace Notikikassa.Core.Services
         public void SetActive(User actor, long itemId, bool active)
         {
             Permissions.Require(actor, Permission.ManageCatalog);
+            RequireLocalEditing();
             var item = _items.GetById(itemId) ?? throw new ValidationException("Позиция не найдена.");
             item.IsActive = active; item.UpdatedAt = _clock.UtcNow;
             _items.Update(item);

@@ -45,6 +45,7 @@ namespace Notikikassa.Core.Tests
             public string LastSyncError { get; set; }
             public long ServerTimeOffsetMs { get; set; }
             public DateTime? LastPruneUtc { get; set; }
+            public bool ImportSent { get; set; }
             public string DatabaseId => "ab".PadRight(32, 'a');
             public string TerminalCode { get; set; } = "A1";
         }
@@ -66,6 +67,19 @@ namespace Notikikassa.Core.Tests
             public long CrmMaxSeq; public bool CrmReconcile { get; set; }
             public List<int> BatchSizes = new List<int>();
             public HeartbeatRequest LastHeartbeat;
+            public List<string> Imports = new List<string>();
+            public SyncTransportException ImportFails;
+            public List<ChangesPage> Pages = new List<ChangesPage>();
+            public List<long> ChangeCursors = new List<long>();
+            public void SendCatalogImport(SyncCredentials c, string body) { if (ImportFails != null) throw ImportFails; Imports.Add("catalog:" + body); }
+            public void SendStaffImport(SyncCredentials c, string body) { if (ImportFails != null) throw ImportFails; Imports.Add("staff:" + body); }
+            public ChangesPage GetChanges(SyncCredentials c, long cursor, int limit)
+            {
+                ChangeCursors.Add(cursor);
+                var page = Pages.Count > 0 ? Pages[0] : new ChangesPage { NextCursor = cursor };
+                if (Pages.Count > 0) Pages.RemoveAt(0);
+                return page;
+            }
             public EnrollResult Enroll(string baseUrl, string code, string databaseId, string terminalCode, string appVersion, int schema)
             {
                 if (code != "GOODCODE12") throw new SyncTransportException(SyncFailureKind.Refused, "Код регистрации неверен", 422, "enrollment_refused");
@@ -98,6 +112,107 @@ namespace Notikikassa.Core.Tests
         private readonly FakeClock _clock = new FakeClock { UtcNow = new DateTime(2026, 11, 26, 10, 0, 0, DateTimeKind.Utc) };
 
         private SyncEngine Engine() => new SyncEngine(_outbox, _state, _keys, _transport, _clock, _audit, _backfill, "1.1.0", 11, () => 0.5);
+
+        private class FakeChanges : IChangeFeedStore
+        {
+            public long Cursor { get; set; }
+            public List<ChangeItem> Applied = new List<ChangeItem>();
+            public Exception Fails;
+            public void ApplyPage(IList<ChangeItem> items, long next) { if (Fails != null) throw Fails; Applied.AddRange(items); Cursor = next; }
+        }
+
+        private class FakeImports : IImportSource
+        {
+            public string CatalogImportJson(string databaseId) => "{\"database_id\":\"" + databaseId + "\",\"categories\":[],\"items\":[]}";
+            public string StaffImportJson(string databaseId) => "{\"database_id\":\"" + databaseId + "\",\"staff\":[]}";
+        }
+
+        private readonly FakeChanges _changes = new FakeChanges();
+        private SyncEngine FullEngine() => new SyncEngine(_outbox, _state, _keys, _transport, _clock, _audit, _backfill, "1.1.0", 11, () => 0.5, _changes, new FakeImports());
+
+        private static ChangesPage Page(long next, bool more, params ChangeItem[] items)
+        {
+            var p = new ChangesPage { NextCursor = next, HasMore = more };
+            p.Items.AddRange(items);
+            return p;
+        }
+
+        [Fact]
+        public void Catalog_and_staff_import_is_sent_once_after_registration()
+        {
+            Register();
+            FullEngine().RunOnce();
+            FullEngine().RunOnce();
+            Assert.Equal(2, _transport.Imports.Count);
+            Assert.StartsWith("staff:", _transport.Imports[0]);
+            Assert.StartsWith("catalog:", _transport.Imports[1]);
+            Assert.True(_state.ImportSent);
+            Assert.Contains("crm_import_sent", _audit.Actions);
+        }
+
+        [Fact]
+        public void Refused_import_is_retried_next_time_and_does_not_stop_the_exchange()
+        {
+            Register();
+            _outbox.Add();
+            _transport.ImportFails = new SyncTransportException(SyncFailureKind.Refused, "слишком большой", 413);
+            var r = FullEngine().RunOnce();
+            Assert.Equal(SyncRunOutcome.Ok, r.Outcome);
+            Assert.Equal(1, r.Acked);
+            Assert.False(_state.ImportSent);
+            Assert.Contains("Импорт каталога", _state.LastSyncError);
+            _transport.ImportFails = null;
+            FullEngine().RunOnce();
+            Assert.True(_state.ImportSent);
+        }
+
+        [Fact]
+        public void Change_pages_are_applied_in_order_with_the_cursor_until_no_more()
+        {
+            Register();
+            _transport.Pages.Add(Page(2, true, new ChangeItem { Type = "category", Uid = "c1" }, new ChangeItem { Type = "catalog_item", Uid = "i1" }));
+            _transport.Pages.Add(Page(3, false, new ChangeItem { Type = "staff", Uid = "s1" }));
+            var r = FullEngine().RunOnce();
+            Assert.Equal(new long[] { 0, 2 }, _transport.ChangeCursors);
+            Assert.Equal(3, _changes.Cursor);
+            Assert.Equal(3, r.ChangesApplied);
+            Assert.Equal(new[] { "c1", "i1", "s1" }, _changes.Applied.Select(i => i.Uid));
+        }
+
+        [Fact]
+        public void A_page_that_cannot_be_applied_keeps_the_cursor_and_is_shown()
+        {
+            Register();
+            _changes.Cursor = 5;
+            _changes.Fails = new ValidationException("Позиция из CRM ссылается на неизвестную категорию.");
+            _transport.Pages.Add(Page(9, false, new ChangeItem { Type = "catalog_item", Uid = "i1" }));
+            FullEngine().RunOnce();
+            Assert.Equal(5, _changes.Cursor);
+            Assert.Contains("неизвестную категорию", _state.LastSyncError);
+        }
+
+        [Fact]
+        public void Changes_are_pulled_even_while_reconciliation_is_required()
+        {
+            Register();
+            _state.ReconcileRequired = true;
+            _transport.CrmReconcile = true;
+            _transport.Pages.Add(Page(1, false, new ChangeItem { Type = "staff", Uid = "s1" }));
+            FullEngine().RunOnce();
+            Assert.Equal(1, _changes.Cursor);
+        }
+
+        [Fact]
+        public void Without_network_the_last_received_catalog_stays_and_nothing_is_lost()
+        {
+            Register();
+            _changes.Cursor = 7;
+            _transport.HeartbeatFails = new SyncTransportException(SyncFailureKind.Transient, "нет сети");
+            var r = FullEngine().RunOnce();
+            Assert.Equal(SyncRunOutcome.Offline, r.Outcome);
+            Assert.Empty(_transport.ChangeCursors);
+            Assert.Equal(7, _changes.Cursor);
+        }
         private void Register() { _keys.Token = "tok"; _state.BaseUrl = "https://crm-dev.notiki.kz"; }
         private static User Owner() => new User { Id = 1, Role = Role.Owner, IsActive = true };
         private static User Cashier() => new User { Id = 2, Role = Role.Cashier, IsActive = true };

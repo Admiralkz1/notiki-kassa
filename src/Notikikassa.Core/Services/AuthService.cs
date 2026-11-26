@@ -38,10 +38,15 @@ namespace Notikikassa.Core.Services
 
             var user = _users.GetByLogin(login);
             // Всегда считаем хэш, чтобы время ответа не выдавало существование логина.
-            var ok = user != null && user.IsActive && PasswordHasher.Verify(password, user.PasswordHash, user.PasswordSalt, _iterations);
+            var ok = user != null && user.IsActive && !user.NeedsPin && PasswordHasher.Verify(password, user.PasswordHash, user.PasswordSalt, _iterations);
             if (!ok)
             {
                 _throttle.RegisterFailure(login);
+                if (user != null && user.IsActive && user.NeedsPin)
+                {
+                    _audit.Write(user.Id, "login_failed_needs_pin", "user", user.Id);
+                    throw new ValidationException("Для этого сотрудника ещё не задан PIN. Попросите владельца задать его в разделе «Сотрудники».");
+                }
                 _audit.Write(user?.Id, "login_failed", "user", user?.Id);
                 throw new ValidationException("Неверный логин или пароль.");
             }
@@ -60,7 +65,7 @@ namespace Notikikassa.Core.Services
             if (_throttle.IsLocked(user.Login, out var left))
                 throw new ValidationException($"Слишком много неверных попыток. Повторите через {(int)Math.Ceiling(left.TotalMinutes)} мин.");
             var current = _users.GetById(user.Id);
-            var ok = current != null && current.IsActive && PasswordHasher.Verify(password, current.PasswordHash, current.PasswordSalt, _iterations);
+            var ok = current != null && current.IsActive && !current.NeedsPin && PasswordHasher.Verify(password, current.PasswordHash, current.PasswordSalt, _iterations);
             if (!ok)
             {
                 _throttle.RegisterFailure(user.Login);
