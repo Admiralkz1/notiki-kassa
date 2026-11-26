@@ -1,6 +1,6 @@
 # Очередь событий для CRM (Outbox), формат v1
 
-Статус: **события записываются, отправка в CRM ещё не реализована** (следующие этапы плана интеграции). Полный план — `docs/architecture/pos-integration-plan.md` в репозитории Notiki Service CRM.
+Статус: события записываются и отправляются в CRM фоновым обменом после регистрации кассы (шаг 1.3, `docs/OPERATIONS.md` → «Подключение к CRM»). API CRM — `docs/pos-api/README.md` в репозитории CRM; `payload` уходит строкой ровно в том виде, в каком лежит в очереди. Полный план — `docs/architecture/pos-integration-plan.md` в репозитории Notiki Service CRM.
 
 ## Принцип
 

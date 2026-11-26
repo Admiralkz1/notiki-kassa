@@ -39,6 +39,8 @@ namespace Notikikassa.Core.Abstractions
         public string EntityType { get; set; }
         public long? EntityId { get; set; }
         public DateTime CreatedAt { get; set; }
+        /// <summary>Пользователь повторно ввёл пароль перед операцией (нужно владельцу на отозванной кассе, Р18).</summary>
+        public bool Reauthenticated { get; set; }
     }
 
     public interface ICategoryRepository

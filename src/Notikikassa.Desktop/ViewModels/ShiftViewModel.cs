@@ -6,6 +6,7 @@ using Notikikassa.Core;
 using Notikikassa.Core.Domain;
 using Notikikassa.Core.Security;
 using Notikikassa.Core.Services;
+using Notikikassa.Desktop.Services;
 
 namespace Notikikassa.Desktop.ViewModels
 {
@@ -64,7 +65,8 @@ namespace Notikikassa.Desktop.ViewModels
                 // Закрытие необратимо: подтверждаем введённую сумму (ожидаемая кассиру не показывается).
                 if (MessageBox.Show($"Закрыть смену?\n\nФактическая сумма наличных в кассе: {actual}\n\nПосле закрытия изменить сумму нельзя.",
                         "Закрытие смены", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-                var closed = _ctx.Shifts.Close(_user, actual);
+                if (!AskReauth(out var pwd)) return;
+                var closed = _ctx.Shifts.Close(_user, actual, pwd);
                 _shift = null; Amount = "";
                 Result = ClosedText(closed);
             }));
@@ -74,7 +76,8 @@ namespace Notikikassa.Desktop.ViewModels
                 var actual = Parse(OtherAmount);
                 if (MessageBox.Show($"Закрыть смену сотрудника «{SelectedOtherShift.Name}»?\n\nФактическая сумма наличных: {actual}\n\nВ журнал будет записано, что смену закрыли вы.",
                         "Закрытие смены сотрудника", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-                var closed = _ctx.Shifts.CloseShiftOf(_user, SelectedOtherShift.ShiftId, actual);
+                if (!AskReauth(out var pwd)) return;
+                var closed = _ctx.Shifts.CloseShiftOf(_user, SelectedOtherShift.ShiftId, actual, pwd);
                 OtherAmount = ""; SelectedOtherShift = null;
                 Result = "Смена сотрудника закрыта. " + ClosedText(closed);
             }));
@@ -87,10 +90,25 @@ namespace Notikikassa.Desktop.ViewModels
         private void Move(bool cashIn) => Run(() =>
         {
             var amount = Parse(MoveAmount);
-            if (cashIn) _ctx.Shifts.CashIn(_user, amount, MoveReason); else _ctx.Shifts.CashOut(_user, amount, MoveReason);
+            if (cashIn) _ctx.Shifts.CashIn(_user, amount, MoveReason);
+            else { if (!AskReauth(out var pwd)) return; _ctx.Shifts.CashOut(_user, amount, MoveReason, pwd); }
             Result = cashIn ? "Внесение записано." : "Изъятие записано.";
             MoveAmount = ""; MoveReason = "";
         });
+
+        /// <summary>
+        /// На кассе, отозванной в CRM, закрыть смену и изъять наличные может только владелец после повторного ввода пароля (Р18).
+        /// Возвращает false, если владелец отменил ввод. На обычной кассе пароль не спрашивается (pwd = null).
+        /// </summary>
+        private bool AskReauth(out string pwd)
+        {
+            pwd = null;
+            if (_ctx.SyncState == null || !_ctx.SyncState.TerminalBlocked) return true;
+            if (!Permissions.Has(_user, Permission.ManageShifts))
+                throw new ValidationException("Касса отключена в CRM. Закрыть смену и изъять наличные может только владелец после повторного ввода пароля.");
+            pwd = Prompt.AskPassword("Касса отключена в CRM", "Касса отключена в CRM. Введите пароль владельца, чтобы закрыть смену или изъять наличные.");
+            return pwd != null;
+        }
 
         private static string ClosedText(Shift closed)
         {

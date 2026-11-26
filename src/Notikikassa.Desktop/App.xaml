@@ -270,8 +270,16 @@
               <Button Style="{StaticResource NavButton}" Content="Резервные копии" Command="{Binding ShowBackupCommand}"/>
               <Border Height="3" CornerRadius="2" Background="{StaticResource AccentBrush}" Margin="12,0" Visibility="{Binding BackupMark}"/>
             </StackPanel>
+            <StackPanel Margin="0,0,4,0" Visibility="{Binding CrmVisibility}">
+              <Button Style="{StaticResource NavButton}" Content="CRM" Command="{Binding ShowCrmCommand}"/>
+              <Border Height="3" CornerRadius="2" Background="{StaticResource AccentBrush}" Margin="12,0" Visibility="{Binding CrmMark}"/>
+            </StackPanel>
             </StackPanel>
           </DockPanel>
+        </Border>
+        <TextBlock DockPanel.Dock="Top" Text="{Binding SyncIndicator}" Style="{StaticResource Hint}" Margin="6,6,0,0"/>
+        <Border DockPanel.Dock="Top" Background="#FEE2E2" BorderBrush="#DC2626" BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="0,10,0,0" Visibility="{Binding SyncBannerVisibility}">
+          <TextBlock Text="{Binding SyncBanner}" TextWrapping="Wrap" Foreground="#991B1B" FontSize="14" FontWeight="SemiBold"/>
         </Border>
         <Border DockPanel.Dock="Top" Background="#FEF3C7" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="0,10,0,0" Visibility="{Binding BackupWarningVisibility}">
           <TextBlock Text="{Binding BackupWarning}" TextWrapping="Wrap" Foreground="#92400E" FontSize="14"/>
@@ -437,6 +445,33 @@
           <ItemsControl ItemsSource="{Binding AllShifts}"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" FontSize="14" TextWrapping="Wrap" Margin="0,2"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
         </StackPanel>
       </StackPanel></ScrollViewer>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type vm:CrmConnectionViewModel}">
+      <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="900" HorizontalAlignment="Left">
+          <TextBlock Text="Подключение к CRM" FontSize="24" FontWeight="Bold" Margin="0,0,0,8"/>
+          <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" FontSize="15" Margin="0,0,0,8"/>
+          <TextBlock Text="{Binding TerminalText}" Style="{StaticResource Hint}" Margin="0,0,0,12"/>
+          <Button Style="{StaticResource PrimaryButton}" Content="Синхронизировать сейчас" Command="{Binding SyncNowCommand}" HorizontalAlignment="Left"/>
+
+          <TextBlock Text="Регистрация кассы" FontWeight="Bold" FontSize="18" Margin="0,16,0,2"/>
+          <TextBlock Style="{StaticResource Hint}" Text="Владелец создаёт кассу в CRM и получает одноразовый код регистрации (действует 15 минут). Код кассы в программе должен совпадать с кодом в CRM. После подключения в очередь добавится вся прежняя история продаж; продажи без интернета продолжают работать."/>
+          <TextBlock Text="Адрес CRM" Margin="0,8,0,0"/>
+          <TextBox Text="{Binding Url, UpdateSourceTrigger=PropertyChanged}"/>
+          <TextBlock Text="Код регистрации из CRM"/>
+          <TextBox Text="{Binding Code, UpdateSourceTrigger=PropertyChanged}" Width="220" HorizontalAlignment="Left" CharacterCasing="Upper" MaxLength="20"/>
+          <Button Style="{StaticResource SuccessButton}" Content="Подключить" Command="{Binding EnrollCommand}" HorizontalAlignment="Left" Margin="0,6,0,0"/>
+          <TextBlock Style="{StaticResource Err}" Text="{Binding Error}" Margin="0,8,0,0"/>
+          <TextBlock Text="{Binding Message}" Foreground="#1B5E20" TextWrapping="Wrap" Margin="0,4,0,0"/>
+
+          <StackPanel Visibility="{Binding RejectedVisibility}" Margin="0,16,0,0">
+            <TextBlock Text="Отклонённые CRM события (требуют внимания)" FontWeight="Bold"/>
+            <TextBlock Style="{StaticResource Hint}" Text="Такие события не отправляются повторно автоматически. Данные кассы не изменены; причина видна и в CRM."/>
+            <ItemsControl ItemsSource="{Binding Rejected}"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" FontSize="14" TextWrapping="Wrap" Margin="0,2"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
     </DataTemplate>
 
     <DataTemplate DataType="{x:Type vm:BackupViewModel}">

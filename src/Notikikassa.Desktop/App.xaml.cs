@@ -10,6 +10,8 @@ using Notikikassa.Core.Services;
 using Notikikassa.Data;
 using Notikikassa.Desktop.Services;
 using Notikikassa.Desktop.ViewModels;
+using Notikikassa.Core.Sync;
+using Notikikassa.Sync;
 
 namespace Notikikassa.Desktop
 {
@@ -17,6 +19,7 @@ namespace Notikikassa.Desktop
     {
         private Mutex _mutex;
         private BackupScheduler _scheduler;
+        private SyncAgent _syncAgent;
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -90,10 +93,20 @@ namespace Notikikassa.Desktop
                     Images = new ImageStore(paths.ProductImages) { MaxBytes = settingsStore.Load().MaxImageBytes },
                     Backup = backup, Settings = settingsStore, BackupState = new BackupState(), Paths = paths, Meta = new AppMetaRepository(db)
                 };
+                // Повторный ввод пароля владельца для закрытия смены и изъятия на кассе, отозванной в CRM (Р18).
+                ctx.Shifts.Reauth = ctx.Auth;
+                // Обмен с CRM (шаг 1.3): без регистрации ничего не отправляет; продажи от сети не зависят.
+                ctx.SyncState = new SyncStateStore(ctx.Meta);
+                ctx.Sync = new SyncEngine(new OutboxRepository(db), ctx.SyncState, new DpapiDeviceKeyStore(paths.DeviceKeyFile), new HttpSyncTransport(),
+                    clock, audit, new HistoryBackfill(db), typeof(App).Assembly.GetName().Version.ToString(), migrations.LatestVersion);
+                _syncAgent = new SyncAgent(ctx.Sync);
+                _syncAgent.Completed += _ => ctx.RaiseSyncChanged();
+                ctx.SyncAgent = _syncAgent;
                 _scheduler = new BackupScheduler(ctx, clock);
                 var shell = new ShellViewModel(ctx);
                 MainWindow = new MainWindow { DataContext = shell };
                 MainWindow.Show();
+                _syncAgent.Start();
                 _scheduler.Start(); // автоматическая копия раз в сутки: сразу при запуске и далее каждый час проверяем, не пора ли
             }
             catch (Exception ex)
@@ -105,6 +118,7 @@ namespace Notikikassa.Desktop
 
         protected override void OnExit(ExitEventArgs e)
         {
+            try { _syncAgent?.Dispose(); } catch { }
             try { _mutex?.ReleaseMutex(); } catch { }
             base.OnExit(e);
         }
@@ -189,5 +203,9 @@ namespace Notikikassa.Desktop
         public AuthService Auth; public UserService Users; public CatalogService Catalog; public ImageStore Images;
         public SaleService Sales; public ShiftService Shifts; public SaleQueryService SaleQuery; public RefundService Refunds; public AnalyticsService Analytics;
         public BackupService Backup; public SettingsStore Settings; public BackupState BackupState; public AppPaths Paths; public AppMetaRepository Meta;
+        public SyncEngine Sync; public SyncAgent SyncAgent; public ISyncStateStore SyncState;
+        /// <summary>Состояние обмена с CRM изменилось (вызывается из фонового потока).</summary>
+        public event Action SyncChanged;
+        public void RaiseSyncChanged() => SyncChanged?.Invoke();
     }
 }
