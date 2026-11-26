@@ -19,6 +19,10 @@ namespace Notikikassa.Data
         {
             if (Sql.Text(c, "SELECT value FROM app_meta WHERE key='reconcile_required'") == "1")
                 throw new ValidationException("Требуется сверка с CRM: база восстановлена из резервной копии. Денежные операции недоступны до сверки — подключите кассу к интернету.");
+            // Сотрудник, отключённый в CRM или владельцем, теряет доступ сразу, даже если уже вошёл (план 5.1):
+            // пользователь перечитывается внутри транзакции операции.
+            if (audit?.UserId != null && Sql.Scalar(c, "SELECT COUNT(*) FROM users WHERE id=@u AND is_active=1", "@u", audit.UserId.Value) == 0)
+                throw new ValidationException("Доступ сотрудника отключён. Обратитесь к владельцу.");
             if (Sql.Text(c, "SELECT value FROM app_meta WHERE key='terminal_blocked'") != "1") return;
 
             var ownerReauth = audit != null && audit.Reauthenticated && audit.UserId.HasValue

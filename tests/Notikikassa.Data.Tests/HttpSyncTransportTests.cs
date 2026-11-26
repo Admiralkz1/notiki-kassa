@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
@@ -21,7 +21,7 @@ namespace Notikikassa.Data.Tests
             public HttpRequestMessage Last; public string LastBody;
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
             {
-                Last = request; LastBody = request.Content.ReadAsStringAsync().Result;
+                Last = request; LastBody = request.Content?.ReadAsStringAsync().Result;
                 return Task.FromResult(Respond(request, LastBody));
             }
         }
@@ -107,6 +107,40 @@ namespace Notikikassa.Data.Tests
             Assert.True(hb.ReconcileRequired);
             Assert.Equal(new long[] { 3, 4 }, hb.OpenGaps[0]);
             Assert.Equal(5, (long)JObject.Parse(h.LastBody)["local_max_seq"]);
+        }
+    
+        [Fact]
+        public void Change_feed_is_read_with_get_and_amounts_must_be_integers()
+        {
+            var h = new Handler { Respond = (r, b) => Json(HttpStatusCode.OK,
+                "{\"items\":[{\"type\":\"catalog_item\",\"uid\":\"" + new string('a', 32) + "\",\"category_uid\":\"" + new string('b', 32) + "\",\"item_type\":\"product\"," +
+                "\"name\":\"Мышь\",\"description\":null,\"sku\":\"M185\",\"barcode\":null,\"sale_price\":500000,\"purchase_price\":null,\"is_active\":true}," +
+                "{\"type\":\"staff\",\"uid\":\"" + new string('c', 32) + "\",\"name\":\"Айдар\",\"role\":\"cashier\",\"allowed\":false}]," +
+                "\"next_cursor\":42,\"has_more\":true}") };
+            var page = new HttpSyncTransport(h).GetChanges(Cred, 7, 500);
+            Assert.Equal(HttpMethod.Get, h.Last.Method);
+            Assert.Equal("https://crm-dev.notiki.kz/api/pos/v1/changes?cursor=7&limit=500", h.Last.RequestUri.ToString());
+            Assert.Null(h.Last.Content);
+            Assert.Equal(42, page.NextCursor);
+            Assert.True(page.HasMore);
+            Assert.Equal(500000, page.Items[0].SalePrice);
+            Assert.Null(page.Items[0].PurchasePrice);
+            Assert.False(page.Items[1].Allowed);
+
+            h.Respond = (r, b) => Json(HttpStatusCode.OK, "{\"items\":[{\"type\":\"catalog_item\",\"sale_price\":5000.5}],\"next_cursor\":1,\"has_more\":false}");
+            Assert.Throws<SyncTransportException>(() => new HttpSyncTransport(h).GetChanges(Cred, 0, 500));
+        }
+
+        [Fact]
+        public void Imports_are_posted_as_the_prepared_json()
+        {
+            var h = new Handler { Respond = (r, b) => Json(HttpStatusCode.Accepted, "{\"import_public_id\":\"01J\",\"status\":\"draft\"}") };
+            var t = new HttpSyncTransport(h);
+            t.SendCatalogImport(Cred, "{\"database_id\":\"x\",\"categories\":[],\"items\":[]}");
+            Assert.Equal("https://crm-dev.notiki.kz/api/pos/v1/catalog/import", h.Last.RequestUri.ToString());
+            Assert.Equal("{\"database_id\":\"x\",\"categories\":[],\"items\":[]}", h.LastBody);
+            t.SendStaffImport(Cred, "{\"staff\":[]}");
+            Assert.Equal("https://crm-dev.notiki.kz/api/pos/v1/staff/import", h.Last.RequestUri.ToString());
         }
     }
 }

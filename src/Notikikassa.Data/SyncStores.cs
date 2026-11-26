@@ -97,6 +97,8 @@ namespace Notikikassa.Data
             set => _meta.Set("crm_server_time_offset_ms", value.ToString(CultureInfo.InvariantCulture));
         }
         public DateTime? LastPruneUtc { get => Time("outbox_last_prune_at"); set => _meta.Set("outbox_last_prune_at", value.HasValue ? Db.Iso(value.Value) : ""); }
+        public bool ImportSent { get => _meta.Get("crm_import_sent") == "1"; set => _meta.Set("crm_import_sent", value ? "1" : "0"); }
+        public bool CatalogManaged => _meta.Get("catalog_managed") == "1";
         public string DatabaseId => _meta.DatabaseId;
         public string TerminalCode => _meta.TerminalCode;
 

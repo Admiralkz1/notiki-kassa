@@ -43,6 +43,9 @@ namespace Notikikassa.Data.Tests
                 MaxSeq = Math.Max(MaxSeq, events.Max(e => e.Seq));
                 return r;
             }
+            public void SendCatalogImport(SyncCredentials c, string body) { }
+            public void SendStaffImport(SyncCredentials c, string body) { }
+            public ChangesPage GetChanges(SyncCredentials c, long cursor, int limit) => new ChangesPage { NextCursor = cursor };
         }
 
         private class Env : IDisposable

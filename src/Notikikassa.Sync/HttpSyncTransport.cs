@@ -84,6 +84,39 @@ namespace Notikikassa.Sync
             return result;
         }
 
+        public void SendCatalogImport(SyncCredentials c, string bodyJson) => Send(HttpMethod.Post, c.BaseUrl, "/api/pos/v1/catalog/import", c.Token, bodyJson);
+
+        public void SendStaffImport(SyncCredentials c, string bodyJson) => Send(HttpMethod.Post, c.BaseUrl, "/api/pos/v1/staff/import", c.Token, bodyJson);
+
+        public ChangesPage GetChanges(SyncCredentials c, long cursor, int limit)
+        {
+            var json = Send(HttpMethod.Get, c.BaseUrl, "/api/pos/v1/changes?cursor=" + cursor.ToString(CultureInfo.InvariantCulture)
+                + "&limit=" + limit.ToString(CultureInfo.InvariantCulture), c.Token, null);
+            var page = new ChangesPage { NextCursor = (long?)json["next_cursor"] ?? cursor, HasMore = (bool?)json["has_more"] ?? false };
+            if (json["items"] is JArray items)
+                foreach (var t in items)
+                {
+                    if (!(t is JObject i)) continue;
+                    page.Items.Add(new ChangeItem
+                    {
+                        Type = (string)i["type"], Uid = (string)i["uid"], Name = (string)i["name"], SortOrder = (int?)i["sort_order"] ?? 0,
+                        IsActive = (bool?)i["is_active"] ?? false, CategoryUid = (string)i["category_uid"], ItemType = (string)i["item_type"],
+                        Description = (string)i["description"], Sku = (string)i["sku"], Barcode = (string)i["barcode"],
+                        SalePrice = Integer(i["sale_price"]) ?? 0, PurchasePrice = Integer(i["purchase_price"]),
+                        Role = (string)i["role"], Allowed = (bool?)i["allowed"] ?? false, LocalUid = (string)i["local_uid"], ItemUid = (string)i["item_uid"]
+                    });
+                }
+            return page;
+        }
+
+        /// <summary>Сумма — только целое число (тиыны): дробное или строка — ошибка формата, а не округление.</summary>
+        private static long? Integer(JToken t)
+        {
+            if (t == null || t.Type == JTokenType.Null) return null;
+            if (t.Type != JTokenType.Integer) throw new SyncTransportException(SyncFailureKind.Refused, "CRM прислала сумму не целым числом.");
+            return (long)t;
+        }
+
         public static EventResultStatus Status(string s)
         {
             switch (s)
@@ -98,15 +131,17 @@ namespace Notikikassa.Sync
             }
         }
 
-        private JObject Post(string baseUrl, string path, string token, JObject body)
+        private JObject Post(string baseUrl, string path, string token, JObject body) => Send(HttpMethod.Post, baseUrl, path, token, body.ToString(Formatting.None));
+
+        private JObject Send(HttpMethod method, string baseUrl, string path, string token, string body)
         {
             if (!Uri.TryCreate(baseUrl + path, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
                 throw new SyncTransportException(SyncFailureKind.Refused, "Адрес CRM должен начинаться с https://.");
-            using (var request = new HttpRequestMessage(HttpMethod.Post, uri))
+            using (var request = new HttpRequestMessage(method, uri))
             {
                 request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
                 if (token != null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-                request.Content = new StringContent(body.ToString(Formatting.None), Encoding.UTF8, "application/json");
+                if (body != null) request.Content = new StringContent(body, Encoding.UTF8, "application/json");
                 HttpResponseMessage response;
                 string text;
                 try
