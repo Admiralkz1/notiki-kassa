@@ -17,5 +17,6 @@
     <Reference Include="System.Windows.Forms" />
     <ProjectReference Include="..\Notikikassa.Core\Notikikassa.Core.csproj" />
     <ProjectReference Include="..\Notikikassa.Data\Notikikassa.Data.csproj" />
+    <ProjectReference Include="..\Notikikassa.Sync\Notikikassa.Sync.csproj" />
   </ItemGroup>
 </Project>

@@ -64,7 +64,7 @@ namespace Notikikassa.Desktop.ViewModels
         public string Greeting => $"{User.Name} ({(User.Role == Role.Owner ? "владелец" : "кассир")})";
         public Visibility UsersVisibility => Permissions.Has(User, Permission.ManageUsers) ? Visibility.Visible : Visibility.Collapsed;
         public ViewModelBase Current { get => _current; private set { if (Set(ref _current, value)) foreach (var p in MarkNames) Raise(p); } }
-        private static readonly string[] MarkNames = { "SaleMark", "ShiftMark", "SalesMark", "AnalyticsMark", "CatalogMark", "UsersMark", "BackupMark" };
+        private static readonly string[] MarkNames = { "SaleMark", "ShiftMark", "SalesMark", "AnalyticsMark", "CatalogMark", "UsersMark", "BackupMark", "CrmMark" };
         private Visibility Mark<T>() => Current is T ? Visibility.Visible : Visibility.Collapsed;
         public Visibility SaleMark => Mark<SaleViewModel>();
         public Visibility ShiftMark => Mark<ShiftViewModel>();
@@ -73,6 +73,31 @@ namespace Notikikassa.Desktop.ViewModels
         public Visibility CatalogMark => Mark<CatalogViewModel>();
         public Visibility UsersMark => Mark<UsersViewModel>();
         public Visibility BackupMark => Mark<BackupViewModel>();
+        public Visibility CrmMark => Mark<CrmConnectionViewModel>();
+        public Visibility CrmVisibility => Permissions.Has(User, Permission.ManageCrmConnection) ? Visibility.Visible : Visibility.Collapsed;
+        public RelayCommand ShowCrmCommand { get; }
+
+        /// <summary>Индикатор обмена с CRM в верхней панели (пусто — касса не подключена).</summary>
+        public string SyncIndicator { get; private set; }
+        /// <summary>Предупреждение об отзыве кассы в CRM или о необходимости сверки — всем сотрудникам.</summary>
+        public string SyncBanner { get; private set; }
+        public Visibility SyncBannerVisibility => string.IsNullOrEmpty(SyncBanner) ? Visibility.Collapsed : Visibility.Visible;
+
+        private void RefreshSync()
+        {
+            try
+            {
+                var s = _ctx.Sync.Status();
+                SyncIndicator = SyncText.Describe(s, false);
+                SyncBanner = s.ReconcileRequired
+                    ? "Требуется сверка с CRM: база восстановлена из резервной копии. Денежные операции недоступны до сверки — подключите кассу к интернету."
+                    : s.TerminalBlocked
+                        ? "Касса отключена в CRM: продажи, возвраты, открытие смены и внесения запрещены до повторной регистрации. Закрыть смену и изъять наличные может владелец после ввода пароля."
+                        : null;
+            }
+            catch (Exception) { SyncIndicator = null; SyncBanner = null; }
+            foreach (var p in new[] { "SyncIndicator", "SyncBanner", "SyncBannerVisibility" }) Raise(p);
+        }
         public RelayCommand ShowSaleCommand { get; }
         public RelayCommand ShowShiftCommand { get; }
         public RelayCommand ShowSalesCommand { get; }
@@ -100,6 +125,9 @@ namespace Notikikassa.Desktop.ViewModels
             ShowCatalogCommand = new RelayCommand(() => Current = new CatalogViewModel(_ctx, User));
             ShowUsersCommand = new RelayCommand(() => Current = new UsersViewModel(_ctx, User), () => Permissions.Has(User, Permission.ManageUsers));
             LogoutCommand = new RelayCommand(logout);
+            ShowCrmCommand = new RelayCommand(() => Current = new CrmConnectionViewModel(_ctx, User), () => Permissions.Has(User, Permission.ManageCrmConnection));
+            _ctx.SyncChanged += () => Application.Current?.Dispatcher.BeginInvoke(new Action(RefreshSync));
+            RefreshSync();
             Current = new SaleViewModel(_ctx, User); // после входа открывается касса (п.12 ТЗ)
         }
     }

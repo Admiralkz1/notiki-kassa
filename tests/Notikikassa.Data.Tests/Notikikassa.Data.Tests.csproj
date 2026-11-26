@@ -10,9 +10,15 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.IO.Compression.FileSystem" />
+    <Reference Include="System.Net.Http" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Notikikassa.Data\Notikikassa.Data.csproj" />
+    <ProjectReference Include="..\..\src\Notikikassa.Sync\Notikikassa.Sync.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Эталонный пакет событий v1 из CRM (docs/pos-api/fixtures): контракт формата для обеих сторон. -->
+    <None Include="Fixtures\events-batch-v1.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
