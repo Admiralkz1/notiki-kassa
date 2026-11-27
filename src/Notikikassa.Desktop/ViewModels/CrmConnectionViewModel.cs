@@ -78,6 +78,7 @@ namespace Notikikassa.Desktop.ViewModels
             {
                 text = $"Адрес CRM: {s.BaseUrl}. Касса в CRM: {s.DevicePublicId}.\n" + text;
                 if (!string.IsNullOrEmpty(s.LastError)) text += "\nПоследняя ошибка: " + s.LastError;
+                if (!string.IsNullOrEmpty(s.ReconcileProblem)) text += "\nСверка: " + s.ReconcileProblem;
             }
             return text;
         }

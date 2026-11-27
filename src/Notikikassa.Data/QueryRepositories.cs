@@ -125,7 +125,7 @@ namespace Notikikassa.Data
                 using (var begin = Sql.Cmd(c, "BEGIN IMMEDIATE")) begin.ExecuteNonQuery();
                 try
                 {
-                    KassaGuard.Check(c, KassaOperation.Refund, audit);
+                    KassaGuard.Check(c, KassaOperation.Refund, audit, refund.ShiftId);
                     // Смена возврата (если указана) должна быть открыта в момент записи.
                     if (refund.ShiftId.HasValue && Sql.Scalar(c, "SELECT COUNT(*) FROM kassa_shifts WHERE id=@s AND status='open'", "@s", refund.ShiftId.Value) != 1)
                         throw new ValidationException("Смена кассы закрыта. Откройте смену и повторите возврат.");

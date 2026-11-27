@@ -56,6 +56,8 @@ namespace Notikikassa.Core.Sync
 
     public class HeartbeatRequest
     {
+        /// <summary>До какого номера касса применила события CRM при сверке; null — не сообщать.</summary>
+        public long? ReconciledMaxSeq { get; set; }
         public long LocalMaxSeq { get; set; }
         public int Pending { get; set; }
         public string LastError { get; set; }
@@ -63,6 +65,7 @@ namespace Notikikassa.Core.Sync
 
     public class HeartbeatResult
     {
+        public List<long[]> ConfirmedLost { get; } = new List<long[]>();
         public DateTime ServerTimeUtc { get; set; }
         public long MaxSeq { get; set; }
         public long ContiguousSeq { get; set; }
@@ -76,6 +79,127 @@ namespace Notikikassa.Core.Sync
         public long MaxSeq { get; set; }
         public long ContiguousSeq { get; set; }
         public List<EventResult> Results { get; } = new List<EventResult>();
+    }
+
+    /// <summary>Строка ленты изменений CRM (GET /changes): текущее состояние категории, позиции, сотрудника или алиаса.</summary>
+    public class ChangeItem
+    {
+        /// <summary>category | catalog_item | staff | catalog_alias.</summary>
+        public string Type { get; set; }
+        public string Uid { get; set; }
+        public string Name { get; set; }
+        public int SortOrder { get; set; }
+        public bool IsActive { get; set; }
+        public string CategoryUid { get; set; }
+        /// <summary>product | service.</summary>
+        public string ItemType { get; set; }
+        public string Description { get; set; }
+        public string Sku { get; set; }
+        public string Barcode { get; set; }
+        public long SalePrice { get; set; }
+        public long? PurchasePrice { get; set; }
+        /// <summary>owner | cashier.</summary>
+        public string Role { get; set; }
+        /// <summary>Сотрудник активен и допущен к этой кассе.</summary>
+        public bool Allowed { get; set; }
+        public string LocalUid { get; set; }
+        public string ItemUid { get; set; }
+    }
+
+    public class ChangesPage
+    {
+        public List<ChangeItem> Items { get; } = new List<ChangeItem>();
+        public long NextCursor { get; set; }
+        public bool HasMore { get; set; }
+    }
+
+    /// <summary>Команда владельца из CRM (GET /commands).</summary>
+    public class RemoteCommand
+    {
+        public string Uid { get; set; }
+        /// <summary>shift.open | shift.request_close | shift.cancel_close_request | shift.close | state.report | sync.report.</summary>
+        public string Type { get; set; }
+        public string TargetStaffUid { get; set; }
+        public string TargetShiftUid { get; set; }
+        public long? OpeningAmount { get; set; }
+        /// <summary>owner_counted | forced_unverified (shift.close).</summary>
+        public string Mode { get; set; }
+        public long? ActualAmount { get; set; }
+        public string Reason { get; set; }
+        public DateTime IssuedAtUtc { get; set; }
+        public DateTime ExpiresAtUtc { get; set; }
+        public string InitiatorPublicId { get; set; }
+        public string InitiatorName { get; set; }
+    }
+
+    public class CommandsPage
+    {
+        public DateTime ServerTimeUtc { get; set; }
+        public List<RemoteCommand> Commands { get; } = new List<RemoteCommand>();
+    }
+
+    /// <summary>Что касса уже сделала с командой (таблица remote_commands): повторно полученная команда не выполняется второй раз.</summary>
+    public class RemoteCommandRecord
+    {
+        public string Uid { get; set; }
+        public string Type { get; set; }
+        /// <summary>waiting (ждёт завершения текущего чека) | completed | rejected | failed | expired.</summary>
+        public string Status { get; set; }
+        public string ResultCode { get; set; }
+        public string ResultJson { get; set; }
+        public string EventUid { get; set; }
+        public bool Reported { get; set; }
+        public bool IsFinal => Status != "waiting";
+    }
+
+    public interface IRemoteCommandStore
+    {
+        RemoteCommandRecord Get(string uid);
+        void Save(RemoteCommandRecord record);
+        /// <summary>event_uid события очереди по типу и uid записи; null — нет.</summary>
+        string EventUid(string eventType, string entityUid);
+        /// <summary>Есть команда, ожидающая завершения текущего чека (для баннера кассира).</summary>
+        bool AnyWaiting();
+    }
+
+    /// <summary>Принятое CRM событие для сверки (GET /reconcile/events).</summary>
+    public class ReconcileEvent
+    {
+        public string EventUid { get; set; }
+        public long Seq { get; set; }
+        public string Type { get; set; }
+        public int SchemaVersion { get; set; }
+        public string EntityUid { get; set; }
+        public string UserUid { get; set; }
+        public DateTime OccurredAt { get; set; }
+        /// <summary>Содержимое как JSON-строка (порядок ключей может отличаться от исходной строки кассы).</summary>
+        public string PayloadJson { get; set; }
+        /// <summary>Исходный SHA-256 строки кассы.</summary>
+        public string PayloadSha256 { get; set; }
+        public string Status { get; set; }
+    }
+
+    public class ReconcilePage
+    {
+        public List<ReconcileEvent> Events { get; } = new List<ReconcileEvent>();
+        public List<long[]> Missing { get; } = new List<long[]>();
+        public List<long[]> ConfirmedLost { get; } = new List<long[]>();
+        public long MaxSeq { get; set; }
+        public bool HasMore { get; set; }
+        public long NextAfterSeq { get; set; }
+    }
+
+    /// <summary>Восстановление записей по событиям CRM (план 6.7, ReconcileApplier). Реализация — Notikikassa.Data.</summary>
+    public interface IReconcileStore
+    {
+        /// <summary>
+        /// Одна транзакция на страницу: записи восстанавливаются как уже совершённые факты (с исходными uid и суммами), в очередь
+        /// кладутся подтверждённые события с теми же event_uid и seq. Событие, зависящее от записи из пропуска (gaps), пропускается
+        /// и возвращается в списке; любое другое расхождение — исключение, ничего не меняется.
+        /// </summary>
+        IList<long> ApplyPage(IList<ReconcileEvent> events, IList<long[]> gaps);
+        /// <summary>Завершение: счётчик seq продвигается до maxSeq, подтверждённые потери — в журнал, режим сверки снимается.</summary>
+        void Complete(long maxSeq, IList<long[]> confirmedLost);
     }
 
     public enum SyncFailureKind
@@ -107,6 +231,29 @@ namespace Notikikassa.Core.Sync
         EnrollResult Enroll(string baseUrl, string code, string databaseId, string terminalCode, string appVersion, int schema);
         HeartbeatResult Heartbeat(SyncCredentials credentials, HeartbeatRequest request);
         EventsResult SendEvents(SyncCredentials credentials, IList<OutboxEvent> events);
+        /// <summary>Первичный импорт: тело — готовый JSON (с database_id).</summary>
+        void SendCatalogImport(SyncCredentials credentials, string bodyJson);
+        void SendStaffImport(SyncCredentials credentials, string bodyJson);
+        ChangesPage GetChanges(SyncCredentials credentials, long cursor, int limit);
+        CommandsPage GetCommands(SyncCredentials credentials);
+        /// <summary>Статус команды; 409 command_expired — SyncTransportException(Refused, code = command_expired).</summary>
+        void ReportCommand(SyncCredentials credentials, string uid, string status, string resultCode, string resultJson, string eventUid);
+        ReconcilePage GetReconcileEvents(SyncCredentials credentials, long afterSeq, int limit);
+    }
+
+    /// <summary>Применение ленты изменений (реализация — Notikikassa.Data): страница и курсор — одной транзакцией.</summary>
+    public interface IChangeFeedStore
+    {
+        long Cursor { get; }
+        /// <summary>Применяет страницу целиком и сохраняет курсор в той же транзакции; при ошибке не меняется ничего.</summary>
+        void ApplyPage(IList<ChangeItem> items, long nextCursor);
+    }
+
+    /// <summary>Данные первичного импорта каталога и сотрудников (без фото, без хешей паролей и PIN).</summary>
+    public interface IImportSource
+    {
+        string CatalogImportJson(string databaseId);
+        string StaffImportJson(string databaseId);
     }
 
     /// <summary>Очередь sync_outbox (реализация — Notikikassa.Data).</summary>
@@ -136,6 +283,11 @@ namespace Notikikassa.Core.Sync
         string LastSyncError { get; set; }
         long ServerTimeOffsetMs { get; set; }
         DateTime? LastPruneUtc { get; set; }
+        /// <summary>Первичный импорт каталога и сотрудников уже принят CRM.</summary>
+        bool ImportSent { get; set; }
+        long ReconciledMaxSeq { get; set; }
+        /// <summary>Что мешает завершить сверку (для экрана «CRM»); null — ничего.</summary>
+        string ReconcileProblem { get; set; }
         string DatabaseId { get; }
         string TerminalCode { get; }
     }

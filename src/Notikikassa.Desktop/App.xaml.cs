@@ -97,8 +97,18 @@ namespace Notikikassa.Desktop
                 ctx.Shifts.Reauth = ctx.Auth;
                 // Обмен с CRM (шаг 1.3): без регистрации ничего не отправляет; продажи от сети не зависят.
                 ctx.SyncState = new SyncStateStore(ctx.Meta);
-                ctx.Sync = new SyncEngine(new OutboxRepository(db), ctx.SyncState, new DpapiDeviceKeyStore(paths.DeviceKeyFile), new HttpSyncTransport(),
-                    clock, audit, new HistoryBackfill(db), typeof(App).Assembly.GetName().Version.ToString(), migrations.LatestVersion);
+                var syncTransport = new HttpSyncTransport();
+                var appVersion = typeof(App).Assembly.GetName().Version.ToString();
+                ctx.Sync = new SyncEngine(new OutboxRepository(db), ctx.SyncState, new DpapiDeviceKeyStore(paths.DeviceKeyFile), syncTransport,
+                    clock, audit, new HistoryBackfill(db), appVersion, migrations.LatestVersion,
+                    changes: new ChangeFeedStore(db), imports: new ImportSource(db),
+                    // Команды владельца выполняются только через ShiftService с его проверками (шаг 1.4b).
+                    commands: new RemoteCommandProcessor(syncTransport, new RemoteCommandStore(db), ctx.Shifts, users, clock, ctx.SyncState,
+                        new OutboxRepository(db), () => ctx.CartHasItems, appVersion),
+                    reconcile: new ReconcileApplier(db));
+                // Каталог под управлением CRM (шаг 1.4): после первой ленты с каталогом локальная правка запрещена в сервисе.
+                var syncState = (SyncStateStore)ctx.SyncState;
+                ctx.Catalog.CatalogManaged = () => syncState.CatalogManaged;
                 _syncAgent = new SyncAgent(ctx.Sync);
                 _syncAgent.Completed += _ => ctx.RaiseSyncChanged();
                 ctx.SyncAgent = _syncAgent;
@@ -204,6 +214,9 @@ namespace Notikikassa.Desktop
         public SaleService Sales; public ShiftService Shifts; public SaleQueryService SaleQuery; public RefundService Refunds; public AnalyticsService Analytics;
         public BackupService Backup; public SettingsStore Settings; public BackupState BackupState; public AppPaths Paths; public AppMetaRepository Meta;
         public SyncEngine Sync; public SyncAgent SyncAgent; public ISyncStateStore SyncState;
+        /// <summary>Есть ли товары в текущем чеке (экран продажи задаёт проверку): запрос закрытия ждёт его завершения (план 7.4).</summary>
+        public Func<bool> CartProbe;
+        public bool CartHasItems { get { var p = CartProbe; try { return p != null && p(); } catch { return false; } } }
         /// <summary>Состояние обмена с CRM изменилось (вызывается из фонового потока).</summary>
         public event Action SyncChanged;
         public void RaiseSyncChanged() => SyncChanged?.Invoke();

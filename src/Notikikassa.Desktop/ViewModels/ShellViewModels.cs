@@ -91,6 +91,9 @@ namespace Notikikassa.Desktop.ViewModels
                 SyncIndicator = SyncText.Describe(s, false);
                 SyncBanner = s.ReconcileRequired
                     ? "Требуется сверка с CRM: база восстановлена из резервной копии. Денежные операции недоступны до сверки — подключите кассу к интернету."
+                        + (string.IsNullOrEmpty(s.ReconcileProblem) ? "" : " " + s.ReconcileProblem)
+                    : s.CloseWaitingForCart
+                        ? "Владелец закрывает смену — завершите или очистите текущий чек. Новые чеки после этого начать нельзя."
                     : s.TerminalBlocked
                         ? "Касса отключена в CRM: продажи, возвраты, открытие смены и внесения запрещены до повторной регистрации. Закрыть смену и изъять наличные может владелец после ввода пароля."
                         : null;

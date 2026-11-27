@@ -142,14 +142,143 @@ namespace Notikikassa.Core.Services
         private Shift CloseInternal(User actor, Shift s, Money actualCash, string action, string reauthPassword)
         {
             if (actualCash.Minor < 0) throw new ValidationException("Фактическая сумма не может быть отрицательной.");
+            var reauth = Reauthenticate(actor, reauthPassword);
+            s.CloseMode = "counted_local"; s.ClosedByUserId = actor.Id;
+            return Finish(s, actualCash, new AuditRecord { UserId = actor.Id, Action = action, EntityType = "shift", EntityId = s.Id, Reauthenticated = reauth });
+        }
+
+        /// <summary>Пересчитывает ожидаемое и закрывает; actual = null — закрытие без пересчёта (Р16).</summary>
+        private Shift Finish(Shift s, Money? actual, AuditRecord audit)
+        {
             var expected = Expected(s);
             var now = _clock.UtcNow;
-            s.ExpectedClosingAmount = expected; s.ActualClosingAmount = actualCash; s.Difference = actualCash - expected;
+            s.ExpectedClosingAmount = expected; s.ActualClosingAmount = actual; s.Difference = actual.HasValue ? actual.Value - expected : (Money?)null;
             s.ClosedAt = now; s.Status = ShiftStatus.Closed;
+            audit.CreatedAt = now;
             // Репозиторий заново считает ожидаемую сумму внутри транзакции и откажет, если она изменилась.
-            var reauth = Reauthenticate(actor, reauthPassword);
-            _shifts.Close(s, new AuditRecord { UserId = actor.Id, Action = action, EntityType = "shift", EntityId = s.Id, CreatedAt = now, Reauthenticated = reauth });
+            _shifts.Close(s, audit);
             return s;
+        }
+
+        // ---------------- Команды владельца из CRM (план 7.2–7.5) ----------------
+        // Исполнитель — владелец в CRM, локальным пользователем он не является: audit.user_id = NULL, он сам — в details.
+
+        /// <summary>Текущая смена кассы (одна касса — одна смена, Р5); null — смены нет.</summary>
+        public Shift GetOpenForTerminal()
+        {
+            var open = _shifts.ListOpen();
+            return open.Count == 0 ? null : open[0];
+        }
+
+        private static string Details(RemoteInitiator by, string extraKey = null, string extraValue = null)
+        {
+            string J(string v) => v == null ? "null" : "\"" + v.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n").Replace("\r", "\\r").Replace("\t", "\\t") + "\"";
+            return "{\"crm_user_public_id\":" + J(by?.CrmUserPublicId) + ",\"name\":" + J(by?.Name) + ",\"command_uid\":" + J(by?.CommandUid)
+                + (extraKey == null ? "" : ",\"" + extraKey + "\":" + J(extraValue)) + "}";
+        }
+
+        private AuditRecord Remote(RemoteInitiator by, string action, long? entityId, string extraKey = null, string extraValue = null) =>
+            new AuditRecord { UserId = null, Action = action, EntityType = "shift", EntityId = entityId, CreatedAt = _clock.UtcNow, Details = Details(by, extraKey, extraValue) };
+
+        /// <summary>Смена по uid (для повторно полученной команды); null — нет.</summary>
+        public Shift ShiftByUid(string shiftUid) => string.IsNullOrEmpty(shiftUid) ? null : _shifts.GetByUid(shiftUid);
+
+        private Shift OpenByUid(string shiftUid)
+        {
+            var s = string.IsNullOrEmpty(shiftUid) ? null : _shifts.GetByUid(shiftUid);
+            if (s == null || s.Status != ShiftStatus.Open) throw new CommandRejectedException("state_changed", "Смена не найдена или уже закрыта.");
+            return s;
+        }
+
+        /// <summary>Удалённое открытие смены на сотрудника (7.3): продавать он сможет после входа со своим PIN.</summary>
+        public Shift OpenFor(RemoteInitiator by, User target, Money openingCash)
+        {
+            if (target == null || !target.IsActive || !Permissions.Has(target, Permission.CreateSale))
+                throw new CommandRejectedException("staff_unavailable", "Сотрудник не найден, отключён или не может продавать.");
+            if (target.NeedsPin) throw new CommandRejectedException("staff_needs_pin", "Сотруднику не задан PIN на кассе.");
+            if (openingCash.Minor < 0) throw new CommandRejectedException("invalid_amount", "Начальная сумма не может быть отрицательной.");
+            var open = GetOpenForTerminal();
+            if (open != null)
+            {
+                // Повтор той же команды — уже выполнена; иначе на кассе открыта другая смена.
+                if (by?.CommandUid != null && open.OpenedCommandUid == by.CommandUid) return open;
+                throw new CommandRejectedException("already_open", "На кассе уже открыта смена.");
+            }
+            var s = new Shift { CashierId = target.Id, OpeningAmount = openingCash, OpenedAt = _clock.UtcNow, Status = ShiftStatus.Open, OpenedVia = "remote", OpenedCommandUid = by?.CommandUid };
+            s.Id = _shifts.Insert(s, Remote(by, "shift_opened_remote", null, "target_user_uid", target.Uid));
+            return s;
+        }
+
+        /// <summary>Запрос закрытия по команде CRM (7.4): новые операции в смене запрещаются.</summary>
+        /// <returns>uid нового запроса; null — запрос уже был (повтор безопасен).</returns>
+        public string RequestClose(RemoteInitiator by, string shiftUid)
+        {
+            var s = OpenByUid(shiftUid);
+            if (_shifts.HasActiveCloseRequest(s.Id)) return null;
+            var uid = Identity.NewUid();
+            _shifts.RequestClose(s.Id, uid, "remote", by?.CommandUid, Details(by), _clock.UtcNow, Remote(by, "shift_close_requested_remote", s.Id));
+            return uid;
+        }
+
+        /// <summary>Владелец на кассе начинает закрытие смены кассира.</summary>
+        public void RequestCloseLocal(User owner, long shiftId)
+        {
+            Permissions.Require(owner, Permission.ManageShifts);
+            var s = _shifts.GetById(shiftId);
+            if (s == null || s.Status != ShiftStatus.Open) throw new ValidationException("Смена не найдена или уже закрыта.");
+            if (_shifts.HasActiveCloseRequest(s.Id)) return;
+            _shifts.RequestClose(s.Id, Identity.NewUid(), "local", null, null, _clock.UtcNow,
+                new AuditRecord { UserId = owner.Id, Action = "shift_close_requested", EntityType = "shift", EntityId = s.Id, CreatedAt = _clock.UtcNow });
+        }
+
+        public void CancelCloseRequest(RemoteInitiator by, string shiftUid)
+        {
+            var s = OpenByUid(shiftUid);
+            if (!_shifts.CancelCloseRequest(s.Id, by?.CommandUid, _clock.UtcNow, Remote(by, "shift_close_request_cancelled_remote", s.Id)))
+                throw new CommandRejectedException("not_requested", "Запроса закрытия нет.");
+        }
+
+        public void CancelCloseRequestLocal(User owner, long shiftId)
+        {
+            Permissions.Require(owner, Permission.ManageShifts);
+            if (!_shifts.CancelCloseRequest(shiftId, null, _clock.UtcNow, new AuditRecord { UserId = owner.Id, Action = "shift_close_request_cancelled", EntityType = "shift", EntityId = shiftId, CreatedAt = _clock.UtcNow }))
+                throw new ValidationException("Запроса закрытия нет.");
+        }
+
+        /// <summary>Закрытие суммой, пересчитанной владельцем (Р16, Р21: пароль и 2FA проверены в CRM). Только после запроса закрытия.</summary>
+        public Shift CloseOwnerCounted(RemoteInitiator by, string shiftUid, Money actualCash, string reason)
+        {
+            var s = OpenByUid(shiftUid);
+            if (actualCash.Minor < 0) throw new CommandRejectedException("invalid_amount", "Фактическая сумма не может быть отрицательной.");
+            if (!_shifts.HasActiveCloseRequest(s.Id)) throw new CommandRejectedException("not_requested", "Сначала нужен запрос закрытия смены.");
+            s.CloseMode = "owner_counted"; s.ClosedByUserId = null; s.CloseReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim(); s.ClosedCommandUid = by?.CommandUid;
+            return Finish(s, actualCash, Remote(by, "shift_closed_owner_counted", s.Id));
+        }
+
+        /// <summary>Закрытие без пересчёта (Р16): причина обязательна, фактическая сумма остаётся неизвестной.</summary>
+        public Shift ForceCloseUnverified(RemoteInitiator by, string shiftUid, string reason)
+        {
+            reason = (reason ?? "").Trim();
+            if (reason.Length == 0) throw new CommandRejectedException("reason_required", "Укажите причину закрытия без пересчёта.");
+            var s = OpenByUid(shiftUid);
+            if (!_shifts.HasActiveCloseRequest(s.Id))
+                _shifts.RequestClose(s.Id, Identity.NewUid(), "remote", by?.CommandUid, Details(by), _clock.UtcNow, Remote(by, "shift_close_requested_remote", s.Id));
+            s.CloseMode = "forced_unverified"; s.ClosedByUserId = null; s.CloseReason = reason; s.ClosedCommandUid = by?.CommandUid;
+            return Finish(s, null, Remote(by, "shift_closed_forced_unverified", s.Id, "reason", reason));
+        }
+
+        /// <summary>Пересчёт наличных после закрытия без пересчёта (владелец кассы). Закрытие не меняется.</summary>
+        public ShiftCount RecordCount(User actor, string shiftUid, Money actualCash)
+        {
+            Permissions.Require(actor, Permission.ManageShifts);
+            if (actualCash.Minor < 0) throw new ValidationException("Фактическая сумма не может быть отрицательной.");
+            var s = _shifts.GetByUid(shiftUid) ?? throw new ValidationException("Смена не найдена.");
+            if (s.Status != ShiftStatus.Closed || s.CloseMode != "forced_unverified" || !s.ExpectedClosingAmount.HasValue)
+                throw new ValidationException("Пересчёт вносится только для смены, закрытой без пересчёта.");
+            var now = _clock.UtcNow;
+            var count = new ShiftCount { Uid = Identity.NewUid(), ShiftId = s.Id, ActualAmount = actualCash, Difference = actualCash - s.ExpectedClosingAmount.Value, CountedByUserId = actor.Id, CountedAt = now };
+            count.Id = _shifts.RecordCount(count, new AuditRecord { UserId = actor.Id, Action = "shift_count_recorded", EntityType = "shift", EntityId = s.Id, CreatedAt = now });
+            return count;
         }
     }
 }

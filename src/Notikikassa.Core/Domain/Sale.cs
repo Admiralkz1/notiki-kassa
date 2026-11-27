@@ -87,5 +87,35 @@ namespace Notikikassa.Core.Domain
         public DateTime OpenedAt { get; set; }
         public DateTime? ClosedAt { get; set; }
         public ShiftStatus Status { get; set; }
+        /// <summary>local | remote (открыта командой владельца из CRM).</summary>
+        public string OpenedVia { get; set; } = "local";
+        public string OpenedCommandUid { get; set; }
+        /// <summary>counted_local | owner_counted | forced_unverified.</summary>
+        public string CloseMode { get; set; }
+        public long? ClosedByUserId { get; set; }
+        public string CloseReason { get; set; }
+        public string ClosedCommandUid { get; set; }
+        /// <summary>Есть активный запрос закрытия: новые операции в смене запрещены (план 7.4).</summary>
+        public bool CloseRequested { get; set; }
+    }
+
+    /// <summary>Инициатор удалённого действия — владелец в CRM; локальным пользователем кассы он не является (план 7.5).</summary>
+    public sealed class RemoteInitiator
+    {
+        public string CrmUserPublicId { get; set; }
+        public string Name { get; set; }
+        public string CommandUid { get; set; }
+    }
+
+    /// <summary>Пересчёт наличных после закрытия без пересчёта.</summary>
+    public class ShiftCount
+    {
+        public long Id { get; set; }
+        public string Uid { get; set; }
+        public long ShiftId { get; set; }
+        public Money ActualAmount { get; set; }
+        public Money Difference { get; set; }
+        public long CountedByUserId { get; set; }
+        public DateTime CountedAt { get; set; }
     }
 }

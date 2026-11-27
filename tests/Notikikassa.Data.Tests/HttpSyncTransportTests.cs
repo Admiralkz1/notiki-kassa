@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
@@ -21,7 +21,7 @@ namespace Notikikassa.Data.Tests
             public HttpRequestMessage Last; public string LastBody;
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
             {
-                Last = request; LastBody = request.Content.ReadAsStringAsync().Result;
+                Last = request; LastBody = request.Content?.ReadAsStringAsync().Result;
                 return Task.FromResult(Respond(request, LastBody));
             }
         }
@@ -107,6 +107,80 @@ namespace Notikikassa.Data.Tests
             Assert.True(hb.ReconcileRequired);
             Assert.Equal(new long[] { 3, 4 }, hb.OpenGaps[0]);
             Assert.Equal(5, (long)JObject.Parse(h.LastBody)["local_max_seq"]);
+        }
+    
+        [Fact]
+        public void Change_feed_is_read_with_get_and_amounts_must_be_integers()
+        {
+            var h = new Handler { Respond = (r, b) => Json(HttpStatusCode.OK,
+                "{\"items\":[{\"type\":\"catalog_item\",\"uid\":\"" + new string('a', 32) + "\",\"category_uid\":\"" + new string('b', 32) + "\",\"item_type\":\"product\"," +
+                "\"name\":\"Мышь\",\"description\":null,\"sku\":\"M185\",\"barcode\":null,\"sale_price\":500000,\"purchase_price\":null,\"is_active\":true}," +
+                "{\"type\":\"staff\",\"uid\":\"" + new string('c', 32) + "\",\"name\":\"Айдар\",\"role\":\"cashier\",\"allowed\":false}]," +
+                "\"next_cursor\":42,\"has_more\":true}") };
+            var page = new HttpSyncTransport(h).GetChanges(Cred, 7, 500);
+            Assert.Equal(HttpMethod.Get, h.Last.Method);
+            Assert.Equal("https://crm-dev.notiki.kz/api/pos/v1/changes?cursor=7&limit=500", h.Last.RequestUri.ToString());
+            Assert.Null(h.Last.Content);
+            Assert.Equal(42, page.NextCursor);
+            Assert.True(page.HasMore);
+            Assert.Equal(500000, page.Items[0].SalePrice);
+            Assert.Null(page.Items[0].PurchasePrice);
+            Assert.False(page.Items[1].Allowed);
+
+            h.Respond = (r, b) => Json(HttpStatusCode.OK, "{\"items\":[{\"type\":\"catalog_item\",\"sale_price\":5000.5}],\"next_cursor\":1,\"has_more\":false}");
+            Assert.Throws<SyncTransportException>(() => new HttpSyncTransport(h).GetChanges(Cred, 0, 500));
+        }
+
+        [Fact]
+        public void Imports_are_posted_as_the_prepared_json()
+        {
+            var h = new Handler { Respond = (r, b) => Json(HttpStatusCode.Accepted, "{\"import_public_id\":\"01J\",\"status\":\"draft\"}") };
+            var t = new HttpSyncTransport(h);
+            t.SendCatalogImport(Cred, "{\"database_id\":\"x\",\"categories\":[],\"items\":[]}");
+            Assert.Equal("https://crm-dev.notiki.kz/api/pos/v1/catalog/import", h.Last.RequestUri.ToString());
+            Assert.Equal("{\"database_id\":\"x\",\"categories\":[],\"items\":[]}", h.LastBody);
+            t.SendStaffImport(Cred, "{\"staff\":[]}");
+            Assert.Equal("https://crm-dev.notiki.kz/api/pos/v1/staff/import", h.Last.RequestUri.ToString());
+        }
+
+
+        [Fact]
+        public void Commands_are_read_and_statuses_reported_with_the_database_id()
+        {
+            var h = new Handler { Respond = (r, b) => Json(HttpStatusCode.OK,
+                "{\"server_time\":\"2026-11-26T09:00:00.000Z\",\"commands\":[{\"uid\":\"c1\",\"type\":\"shift.close\",\"target_staff_uid\":null,\"target_shift_uid\":\"" + new string('a', 32) + "\"," +
+                "\"params\":{\"mode\":\"forced_unverified\"},\"reason\":\"ушёл\",\"status\":\"pending\",\"issued_at\":\"2026-11-26T08:00:00.000Z\",\"expires_at\":\"2026-11-26T10:00:00.000Z\"," +
+                "\"reauthenticated\":false,\"initiator\":{\"crm_user_public_id\":\"01J\",\"name\":\"Владелец\"}}]}") };
+            var t = new HttpSyncTransport(h);
+            var page = t.GetCommands(Cred);
+            var c = page.Commands[0];
+            Assert.Equal(new[] { "shift.close", "forced_unverified", "ушёл", "01J" }, new[] { c.Type, c.Mode, c.Reason, c.InitiatorPublicId });
+            Assert.Equal(new DateTime(2026, 11, 26, 10, 0, 0, DateTimeKind.Utc), c.ExpiresAtUtc);
+
+            h.Respond = (r, b) => Json(HttpStatusCode.OK, "{\"uid\":\"c1\",\"status\":\"completed\"}");
+            t.ReportCommand(Cred, "c1", "completed", "ok", "{\"shift_uid\":\"x\"}", "e1");
+            Assert.Equal("https://crm-dev.notiki.kz/api/pos/v1/commands/c1/status", h.Last.RequestUri.ToString());
+            var body = Raw(h.LastBody);
+            Assert.Equal(Cred.DatabaseId, (string)body["database_id"]);
+            Assert.Equal("x", (string)body["result"]["shift_uid"]);
+
+            h.Respond = (r, b) => Json((HttpStatusCode)409, "{\"code\":\"command_expired\",\"message\":\"Срок\",\"status\":\"expired\"}");
+            var ex = Assert.Throws<SyncTransportException>(() => t.ReportCommand(Cred, "c1", "executing", null, null, null));
+            Assert.Equal("command_expired", ex.Code);
+        }
+
+        [Fact]
+        public void Reconcile_events_keep_time_strings_exactly()
+        {
+            var h = new Handler { Respond = (r, b) => Json(HttpStatusCode.OK,
+                "{\"events\":[{\"event_uid\":\"e1\",\"seq\":101,\"type\":\"shift.opened\",\"schema_version\":1,\"entity_uid\":\"" + new string('a', 32) + "\",\"user_uid\":null," +
+                "\"occurred_at\":\"2026-11-26T09:00:00.120Z\",\"payload\":{\"opened_at\":\"2026-11-26T09:00:00.120Z\",\"opening_amount\":100},\"payload_sha256\":\"h\",\"status\":\"accepted\"}]," +
+                "\"missing\":[[103,104]],\"confirmed_lost\":[],\"max_seq\":105,\"has_more\":false,\"next_after_seq\":101}") };
+            var page = new HttpSyncTransport(h).GetReconcileEvents(Cred, 100, 200);
+            Assert.Equal("https://crm-dev.notiki.kz/api/pos/v1/reconcile/events?after_seq=100&limit=200", h.Last.RequestUri.ToString());
+            Assert.Contains("\"opened_at\":\"2026-11-26T09:00:00.120Z\"", page.Events[0].PayloadJson);
+            Assert.Equal(103, page.Missing[0][0]);
+            Assert.Equal(105, page.MaxSeq);
         }
     }
 }

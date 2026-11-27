@@ -18,6 +18,7 @@ namespace Notikikassa.Core.Abstractions
         bool OwnerExists();
         User GetById(long id);
         User GetByLogin(string login);
+        User GetByUid(string uid);
         IList<User> List();
         long Insert(User user);
         void Update(User user);
@@ -41,6 +42,8 @@ namespace Notikikassa.Core.Abstractions
         public DateTime CreatedAt { get; set; }
         /// <summary>Пользователь повторно ввёл пароль перед операцией (нужно владельцу на отозванной кассе, Р18).</summary>
         public bool Reauthenticated { get; set; }
+        /// <summary>Подробности (JSON): инициатор из CRM, целевой сотрудник, причина.</summary>
+        public string Details { get; set; }
     }
 
     public interface ICategoryRepository
@@ -94,6 +97,14 @@ namespace Notikikassa.Core.Abstractions
         /// <summary>Сумма возвратов наличными, оформленных в смене.</summary>
         Money CashRefundsTotal(long shiftId);
         System.Collections.Generic.IList<Shift> ListAll();
+        Shift GetByUid(string uid);
+        /// <summary>Атомарно (BEGIN IMMEDIATE): смена открыта, активного запроса нет; запрос, аудит и событие shift.close_requested.</summary>
+        void RequestClose(long shiftId, string requestUid, string via, string commandUid, string initiatorJson, DateTime at, AuditRecord audit);
+        /// <summary>Атомарно: снимает активный запрос; аудит и событие. false — активного запроса не было.</summary>
+        bool CancelCloseRequest(long shiftId, string commandUid, DateTime at, AuditRecord audit);
+        bool HasActiveCloseRequest(long shiftId);
+        /// <summary>Атомарно: смена закрыта без пересчёта; пишет пересчёт, аудит и событие shift.count_recorded.</summary>
+        long RecordCount(ShiftCount count, AuditRecord audit);
     }
 
     public interface ISaleQueryRepository

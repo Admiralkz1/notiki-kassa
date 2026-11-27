@@ -24,6 +24,8 @@ namespace Notikikassa.Core.Security
         {
             if (password == null || hashBase64 == null || saltBase64 == null) return false;
             var expected = Convert.FromBase64String(hashBase64);
+            // Пустой хеш (сотрудник из CRM без PIN) не совпадает ни с каким паролем.
+            if (expected.Length == 0) return false;
             var actual = Pbkdf2Sha256(Encoding.UTF8.GetBytes(password), Convert.FromBase64String(saltBase64), iterations, expected.Length);
             return ConstantTimeEquals(expected, actual);
         }

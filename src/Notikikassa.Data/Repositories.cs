@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Data.SQLite;
 using Notikikassa.Core;
@@ -32,12 +32,13 @@ namespace Notikikassa.Data
     {
         private readonly Db _db;
         public UserRepository(Db db) { _db = db; }
-        private const string Cols = "id,name,login,password_hash,password_salt,role,is_active,created_at,updated_at,uid";
+        private const string Cols = "id,name,login,password_hash,password_salt,role,is_active,created_at,updated_at,uid,managed_by_crm,needs_pin";
 
         public int CountUsers() { using (var c = _db.Open()) return (int)Sql.Scalar(c, "SELECT COUNT(*) FROM users"); }
         public bool OwnerExists() { using (var c = _db.Open()) return Sql.Scalar(c, "SELECT COUNT(*) FROM users WHERE role='owner'") > 0; }
         public User GetById(long id) => One("WHERE id=@id", "@id", id);
         public User GetByLogin(string login) => One("WHERE login=@l", "@l", login ?? "");
+        public User GetByUid(string uid) => One("WHERE uid=@u", "@u", uid ?? "");
 
         public IList<User> List()
         {
@@ -64,8 +65,8 @@ namespace Notikikassa.Data
         public void Update(User u)
         {
             using (var c = _db.Open())
-            using (var cmd = Sql.Cmd(c, "UPDATE users SET name=@n,password_hash=@h,password_salt=@s,is_active=@a,updated_at=@u WHERE id=@id",
-                "@n", u.Name, "@h", u.PasswordHash, "@s", u.PasswordSalt, "@a", u.IsActive ? 1 : 0, "@u", Db.Iso(u.UpdatedAt), "@id", u.Id))
+            using (var cmd = Sql.Cmd(c, "UPDATE users SET name=@n,login=@l,password_hash=@h,password_salt=@s,is_active=@a,needs_pin=@np,updated_at=@u WHERE id=@id",
+                "@n", u.Name, "@l", u.Login, "@h", u.PasswordHash, "@s", u.PasswordSalt, "@a", u.IsActive ? 1 : 0, "@np", u.NeedsPin ? 1 : 0, "@u", Db.Iso(u.UpdatedAt), "@id", u.Id))
                 cmd.ExecuteNonQuery();
         }
 
@@ -80,7 +81,8 @@ namespace Notikikassa.Data
         {
             Id = r.GetInt64(0), Name = r.GetString(1), Login = r.GetString(2), PasswordHash = r.GetString(3), PasswordSalt = r.GetString(4),
             Role = r.GetString(5) == "owner" ? Role.Owner : Role.Cashier, IsActive = r.GetInt32(6) == 1,
-            CreatedAt = Db.ParseIso(r.GetValue(7)), UpdatedAt = Db.ParseIso(r.GetValue(8)), Uid = Db.Str(r.GetValue(9))
+            CreatedAt = Db.ParseIso(r.GetValue(7)), UpdatedAt = Db.ParseIso(r.GetValue(8)), Uid = Db.Str(r.GetValue(9)),
+            ManagedByCrm = r.GetInt64(10) == 1, NeedsPin = r.GetInt64(11) == 1
         };
     }
 
@@ -105,8 +107,8 @@ namespace Notikikassa.Data
         {
             if (r == null) return;
             var at = r.CreatedAt == default(DateTime) ? DateTime.UtcNow : r.CreatedAt;
-            using (var cmd = Sql.Cmd(c, "INSERT INTO audit_log(user_id,action,entity_type,entity_id,created_at) VALUES(@u,@a,@t,@e,@c)",
-                "@u", r.UserId, "@a", r.Action, "@t", r.EntityType, "@e", r.EntityId ?? defaultEntityId, "@c", Db.Iso(at)))
+            using (var cmd = Sql.Cmd(c, "INSERT INTO audit_log(user_id,action,entity_type,entity_id,created_at,details) VALUES(@u,@a,@t,@e,@c,@d)",
+                "@u", r.UserId, "@a", r.Action, "@t", r.EntityType, "@e", r.EntityId ?? defaultEntityId, "@c", Db.Iso(at), "@d", r.Details))
                 cmd.ExecuteNonQuery();
         }
     }

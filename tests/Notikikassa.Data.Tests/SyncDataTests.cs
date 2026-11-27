@@ -43,6 +43,12 @@ namespace Notikikassa.Data.Tests
                 MaxSeq = Math.Max(MaxSeq, events.Max(e => e.Seq));
                 return r;
             }
+            public void SendCatalogImport(SyncCredentials c, string body) { }
+            public void SendStaffImport(SyncCredentials c, string body) { }
+            public ChangesPage GetChanges(SyncCredentials c, long cursor, int limit) => new ChangesPage { NextCursor = cursor };
+            public CommandsPage GetCommands(SyncCredentials c) => new CommandsPage { ServerTimeUtc = DateTime.UtcNow };
+            public void ReportCommand(SyncCredentials c, string uid, string status, string code, string json, string eventUid) { }
+            public ReconcilePage GetReconcileEvents(SyncCredentials c, long after, int limit) => new ReconcilePage { MaxSeq = MaxSeq, NextAfterSeq = after };
         }
 
         private class Env : IDisposable
@@ -145,7 +151,8 @@ namespace Notikikassa.Data.Tests
                 e.Clock.UtcNow = e.Clock.UtcNow.AddMinutes(5);
                 e.Shifts.Close(e.Cashier, Money.FromTenge(11000));
                 // Как будто эти операции сделаны версией без очереди: событий нет.
-                using (var c = e.T.Db.Open()) using (var cmd = c.CreateCommand()) { cmd.CommandText = "DELETE FROM sync_outbox"; cmd.ExecuteNonQuery(); }
+                // Прежняя версия не знала и того, кто закрыл смену (колонка closed_by_user_id появилась в 012).
+                using (var c = e.T.Db.Open()) using (var cmd = c.CreateCommand()) { cmd.CommandText = "DELETE FROM sync_outbox; UPDATE kassa_shifts SET closed_by_user_id = NULL"; cmd.ExecuteNonQuery(); }
 
                 var added = new HistoryBackfill(e.T.Db).Run();
                 Assert.Equal(4, added);
