@@ -115,6 +115,7 @@ namespace Notikikassa.Desktop.ViewModels
 
         public SaleViewModel(AppServices ctx, User user)
         {
+            ctx.CartProbe = () => !_cart.IsEmpty;
             _ctx = ctx; _user = user; _payment = Payments[0];
             // Кнопка недоступна при пустой корзине, без смены и пока идёт сохранение — защита от двойного оформления.
             CompleteCommand = new RelayCommand(Complete, () => !_busy && HasShift && !_cart.IsEmpty && DiscountError == null);
