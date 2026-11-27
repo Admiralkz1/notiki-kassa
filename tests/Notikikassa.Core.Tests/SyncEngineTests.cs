@@ -46,6 +46,8 @@ namespace Notikikassa.Core.Tests
             public long ServerTimeOffsetMs { get; set; }
             public DateTime? LastPruneUtc { get; set; }
             public bool ImportSent { get; set; }
+            public long ReconciledMaxSeq { get; set; }
+            public string ReconcileProblem { get; set; }
             public string DatabaseId => "ab".PadRight(32, 'a');
             public string TerminalCode { get; set; } = "A1";
         }
@@ -73,6 +75,25 @@ namespace Notikikassa.Core.Tests
             public List<long> ChangeCursors = new List<long>();
             public void SendCatalogImport(SyncCredentials c, string body) { if (ImportFails != null) throw ImportFails; Imports.Add("catalog:" + body); }
             public void SendStaffImport(SyncCredentials c, string body) { if (ImportFails != null) throw ImportFails; Imports.Add("staff:" + body); }
+            public CommandsPage Commands = new CommandsPage { ServerTimeUtc = new DateTime(2026, 11, 26, 10, 0, 1, DateTimeKind.Utc) };
+            public List<string> Reports = new List<string>();
+            public Func<string, string, SyncTransportException> ReportFails;
+            public CommandsPage GetCommands(SyncCredentials c) => Commands;
+            public void ReportCommand(SyncCredentials c, string uid, string status, string code, string json, string eventUid)
+            {
+                var ex = ReportFails?.Invoke(uid, status);
+                if (ex != null) throw ex;
+                Reports.Add(uid + ":" + status + ":" + code + (eventUid == null ? "" : ":" + eventUid));
+            }
+            public List<ReconcilePage> ReconcilePages = new List<ReconcilePage>();
+            public List<long> ReconcileAfter = new List<long>();
+            public ReconcilePage GetReconcileEvents(SyncCredentials c, long after, int limit)
+            {
+                ReconcileAfter.Add(after);
+                var p = ReconcilePages.Count > 0 ? ReconcilePages[0] : new ReconcilePage { MaxSeq = CrmMaxSeq, NextAfterSeq = after };
+                if (ReconcilePages.Count > 0) ReconcilePages.RemoveAt(0);
+                return p;
+            }
             public ChangesPage GetChanges(SyncCredentials c, long cursor, int limit)
             {
                 ChangeCursors.Add(cursor);
@@ -128,6 +149,293 @@ namespace Notikikassa.Core.Tests
         }
 
         private readonly FakeChanges _changes = new FakeChanges();
+        // ---------------- Команды владельца (шаг 1.4b) ----------------
+
+        private class FakeCommandStore : IRemoteCommandStore
+        {
+            public Dictionary<string, RemoteCommandRecord> Rows = new Dictionary<string, RemoteCommandRecord>();
+            public RemoteCommandRecord Get(string uid) => Rows.TryGetValue(uid, out var r) ? r : null;
+            public void Save(RemoteCommandRecord r) => Rows[r.Uid] = r;
+            public string EventUid(string type, string entity) => entity == null ? null : "ev-" + type + "-" + entity.Substring(0, 4);
+            public bool AnyWaiting() => Rows.Values.Any(r => r.Status == "waiting");
+        }
+
+        private readonly FakeCommandStore _commandStore = new FakeCommandStore();
+        private readonly FakeUsers _users = new FakeUsers();
+        private readonly FakeShifts _shiftRepo = new FakeShifts();
+        private bool _cart;
+
+        private User AddCashier(bool needsPin = false)
+        {
+            var u = new User { Name = "Айдар", Login = "aidar", Role = Role.Cashier, IsActive = true, NeedsPin = needsPin, Uid = Identity.NewUid() };
+            _users.Insert(u);
+            return u;
+        }
+
+        private ShiftService ShiftSvc() => new ShiftService(_shiftRepo, _audit, _clock);
+
+        private RemoteCommandProcessor Processor() =>
+            new RemoteCommandProcessor(_transport, _commandStore, ShiftSvc(), _users, _clock, _state, _outbox, () => _cart, "1.1.0");
+
+        private RemoteCommand Cmd(string type, string uid = null, int expiresInMinutes = 60) => new RemoteCommand
+        {
+            Uid = uid ?? Guid.NewGuid().ToString(), Type = type, IssuedAtUtc = _clock.UtcNow, ExpiresAtUtc = _clock.UtcNow.AddMinutes(expiresInMinutes),
+            InitiatorPublicId = "01OWNER", InitiatorName = "Владелец"
+        };
+
+        private static SyncCredentials Cred() => new SyncCredentials { BaseUrl = "https://crm-dev.notiki.kz", Token = "tok", DatabaseId = "db" };
+
+        [Fact]
+        public void Remote_open_opens_a_shift_for_the_cashier_once_and_reports_the_event()
+        {
+            var cashier = AddCashier();
+            var c = Cmd("shift.open"); c.TargetStaffUid = cashier.Uid; c.OpeningAmount = 100000;
+            _transport.Commands.Commands.Add(c);
+            Assert.Equal(1, Processor().Run(Cred()));
+            var shift = _shiftRepo.Items.Single();
+            Assert.Equal(cashier.Id, shift.CashierId);
+            Assert.Equal("remote", shift.OpenedVia);
+            Assert.Equal(c.Uid, shift.OpenedCommandUid);
+            Assert.Null(_shiftRepo.Audits.Single().UserId);                 // инициатор из CRM — не локальный пользователь
+            Assert.Contains("01OWNER", _shiftRepo.Audits.Single().Details);
+            Assert.Equal(new[] { c.Uid + ":executing:", c.Uid + ":completed:ok:ev-shift.opened-" + shift.Uid.Substring(0, 4) }, _transport.Reports);
+
+            // Повторно полученная команда не выполняется второй раз: итог уже отправлен.
+            Processor().Run(Cred());
+            Assert.Single(_shiftRepo.Items);
+            Assert.Equal(2, _transport.Reports.Count);
+        }
+
+        [Fact]
+        public void Remote_open_is_rejected_when_a_shift_is_open_or_the_cashier_has_no_pin()
+        {
+            var other = AddCashier();
+            ShiftSvc().Open(other, Money.Zero);
+            var noPin = AddCashier(needsPin: true);
+            var busy = Cmd("shift.open"); busy.TargetStaffUid = other.Uid; busy.OpeningAmount = 0;
+            _transport.Commands.Commands.Add(busy);
+            Processor().Run(Cred());
+            Assert.Contains(busy.Uid + ":rejected:already_open", _transport.Reports);
+
+            _shiftRepo.Items.Clear(); _transport.Commands.Commands.Clear();
+            var pin = Cmd("shift.open"); pin.TargetStaffUid = noPin.Uid; pin.OpeningAmount = 0;
+            _transport.Commands.Commands.Add(pin);
+            Processor().Run(Cred());
+            Assert.Contains(pin.Uid + ":rejected:staff_needs_pin", _transport.Reports);
+            Assert.Empty(_shiftRepo.Items);
+        }
+
+        [Fact]
+        public void An_expired_command_is_never_executed_by_server_time()
+        {
+            var cashier = AddCashier();
+            // Часы кассы отстают на 3 часа: по часам кассы команда ещё жива, по часам сервера — истекла.
+            _transport.Commands.ServerTimeUtc = _clock.UtcNow.AddHours(3);
+            var c = Cmd("shift.open", expiresInMinutes: 120); c.TargetStaffUid = cashier.Uid; c.OpeningAmount = 0;
+            _transport.Commands.Commands.Add(c);
+            Processor().Run(Cred());
+            Assert.Empty(_shiftRepo.Items);
+            Assert.Equal(new[] { c.Uid + ":expired:expired" }, _transport.Reports);
+        }
+
+        [Fact]
+        public void When_crm_says_the_command_expired_the_kassa_does_not_execute_it()
+        {
+            var cashier = AddCashier();
+            var c = Cmd("shift.open"); c.TargetStaffUid = cashier.Uid; c.OpeningAmount = 0;
+            _transport.Commands.Commands.Add(c);
+            _transport.ReportFails = (uid, status) => status == "executing" ? new SyncTransportException(SyncFailureKind.Refused, "Срок истёк", 409, "command_expired") : null;
+            Processor().Run(Cred());
+            Assert.Empty(_shiftRepo.Items);
+            Assert.Equal("expired", _commandStore.Get(c.Uid).Status);
+        }
+
+        [Fact]
+        public void Close_request_waits_for_the_current_receipt_then_blocks_operations()
+        {
+            var cashier = AddCashier();
+            var shift = ShiftSvc().Open(cashier, Money.Zero);
+            var c = Cmd("shift.request_close"); c.TargetShiftUid = shift.Uid;
+            _transport.Commands.Commands.Add(c);
+            _cart = true;
+            var p = Processor();
+            Assert.Equal(0, p.Run(Cred()));
+            Assert.True(p.WaitingForCart);
+            Assert.False(shift.CloseRequested);
+            Assert.Equal(new[] { c.Uid + ":executing:" }, _transport.Reports);
+
+            _cart = false;
+            Assert.Equal(1, p.Run(Cred()));
+            Assert.True(shift.CloseRequested);
+            Assert.False(p.WaitingForCart);
+            Assert.Contains("shift.close_requested:remote", _shiftRepo.Events);
+            Assert.Equal(2, _transport.Reports.Count);
+        }
+
+        [Fact]
+        public void Owner_counted_close_needs_a_request_and_closes_with_the_owners_amount()
+        {
+            var cashier = AddCashier();
+            var shift = ShiftSvc().Open(cashier, Money.FromTenge(1000));
+            var early = Cmd("shift.close"); early.TargetShiftUid = shift.Uid; early.Mode = "owner_counted"; early.ActualAmount = 90000;
+            _transport.Commands.Commands.Add(early);
+            Processor().Run(Cred());
+            Assert.Contains(early.Uid + ":rejected:not_requested", _transport.Reports);
+            Assert.Equal(ShiftStatus.Open, shift.Status);
+
+            ShiftSvc().RequestClose(new RemoteInitiator { CommandUid = "x" }, shift.Uid);
+            var close = Cmd("shift.close"); close.TargetShiftUid = shift.Uid; close.Mode = "owner_counted"; close.ActualAmount = 90000;
+            _transport.Commands.Commands.Clear(); _transport.Commands.Commands.Add(close);
+            Processor().Run(Cred());
+            Assert.Equal(ShiftStatus.Closed, shift.Status);
+            Assert.Equal("owner_counted", shift.CloseMode);
+            Assert.Equal(Money.FromTenge(-100), shift.Difference);
+            Assert.Equal(close.Uid, shift.ClosedCommandUid);
+            Assert.StartsWith(close.Uid + ":completed:ok:ev-shift.closed", _transport.Reports.Last());
+        }
+
+        [Fact]
+        public void Forced_close_without_count_keeps_the_actual_amount_unknown_and_needs_a_reason()
+        {
+            var cashier = AddCashier();
+            var shift = ShiftSvc().Open(cashier, Money.FromTenge(1000));
+            var noReason = Cmd("shift.close"); noReason.TargetShiftUid = shift.Uid; noReason.Mode = "forced_unverified";
+            _transport.Commands.Commands.Add(noReason);
+            Processor().Run(Cred());
+            Assert.Contains(noReason.Uid + ":rejected:reason_required", _transport.Reports);
+
+            var forced = Cmd("shift.close"); forced.TargetShiftUid = shift.Uid; forced.Mode = "forced_unverified"; forced.Reason = "кассир ушёл";
+            _transport.Commands.Commands.Clear(); _transport.Commands.Commands.Add(forced);
+            Processor().Run(Cred());
+            Assert.Equal(ShiftStatus.Closed, shift.Status);
+            Assert.Null(shift.ActualClosingAmount);
+            Assert.Null(shift.Difference);
+            Assert.Equal(Money.FromTenge(1000), shift.ExpectedClosingAmount);
+            Assert.Equal(new[] { "shift.opened", "shift.close_requested:remote", "shift.closed:forced_unverified" }, _shiftRepo.Events);
+
+            // Пересчёт позже — новая запись, закрытие не меняется.
+            var owner = new User { Id = 50, Role = Role.Owner, IsActive = true };
+            var count = ShiftSvc().RecordCount(owner, shift.Uid, Money.FromTenge(950));
+            Assert.Equal(Money.FromTenge(-50), count.Difference);
+            Assert.Null(shift.ActualClosingAmount);
+            Assert.Throws<AccessDeniedException>(() => ShiftSvc().RecordCount(cashier, shift.Uid, Money.Zero));
+        }
+
+        [Fact]
+        public void A_command_for_a_shift_that_already_changed_is_rejected_without_touching_money()
+        {
+            var cashier = AddCashier();
+            var shift = ShiftSvc().Open(cashier, Money.Zero);
+            ShiftSvc().Close(cashier, Money.Zero);
+            var c = Cmd("shift.request_close"); c.TargetShiftUid = shift.Uid;
+            _transport.Commands.Commands.Add(c);
+            Processor().Run(Cred());
+            Assert.Contains(c.Uid + ":rejected:state_changed", _transport.Reports);
+        }
+
+        [Fact]
+        public void A_lost_report_is_sent_again_in_the_next_cycle()
+        {
+            _transport.Commands.Commands.Add(Cmd("sync.report", "u-sync"));
+            var calls = 0;
+            _transport.ReportFails = (uid, status) => status == "completed" && calls++ == 0 ? new SyncTransportException(SyncFailureKind.Transient, "обрыв") : null;
+            Assert.Throws<SyncTransportException>(() => Processor().Run(Cred()));
+            Assert.False(_commandStore.Get("u-sync").Reported);
+            Processor().Run(Cred());
+            Assert.True(_commandStore.Get("u-sync").Reported);
+            Assert.Contains("u-sync:completed:ok", _transport.Reports);
+        }
+
+        // ---------------- Сверка (шаг 1.4b) ----------------
+
+        private class FakeReconcile : IReconcileStore
+        {
+            public List<ReconcileEvent> Applied = new List<ReconcileEvent>();
+            public long? CompletedAt; public IList<long[]> Lost;
+            public Exception Fails;
+            public IList<long> ApplyPage(IList<ReconcileEvent> events, IList<long[]> gaps)
+            {
+                if (Fails != null) throw Fails;
+                Applied.AddRange(events);
+                return new List<long>();
+            }
+            public void Complete(long maxSeq, IList<long[]> lost) { CompletedAt = maxSeq; Lost = lost; }
+        }
+
+        private readonly FakeReconcile _reconcile = new FakeReconcile();
+        private SyncEngine ReconcileEngine() => new SyncEngine(_outbox, _state, _keys, _transport, _clock, _audit, _backfill, "1.1.0", 11, () => 0.5, reconcile: _reconcile);
+
+        private static ReconcilePage RPage(long max, long next, bool more, long[][] missing = null, long[][] lost = null, params long[] seqs)
+        {
+            var p = new ReconcilePage { MaxSeq = max, NextAfterSeq = next, HasMore = more };
+            foreach (var s in seqs) p.Events.Add(new ReconcileEvent { Seq = s, EventUid = "e" + s, Type = "sale.completed", Status = "accepted" });
+            if (missing != null) p.Missing.AddRange(missing);
+            if (lost != null) p.ConfirmedLost.AddRange(lost);
+            return p;
+        }
+
+        [Fact]
+        public void Reconciliation_restores_crm_events_and_finishes_only_without_gaps()
+        {
+            Register();
+            _outbox.Counter = 100;
+            _transport.CrmMaxSeq = 102;
+            _transport.ReconcilePages.Add(RPage(102, 102, false, null, null, 101, 102));
+            var r = ReconcileEngine().RunOnce();
+            Assert.True(r.Reconciled);
+            Assert.Equal(new long[] { 100 }, _transport.ReconcileAfter);
+            Assert.Equal(new long[] { 101, 102 }, _reconcile.Applied.Select(e => e.Seq));
+            Assert.Equal(102, _reconcile.CompletedAt);
+            Assert.False(_state.ReconcileRequired);
+            Assert.Equal(102, _state.ReconciledMaxSeq);
+            Assert.Contains("reconcile_completed", _audit.Actions);
+        }
+
+        [Fact]
+        public void Unconfirmed_missing_numbers_keep_the_kassa_in_reconciliation()
+        {
+            Register();
+            _outbox.Counter = 100;
+            _transport.CrmMaxSeq = 105;
+            _transport.ReconcilePages.Add(RPage(105, 105, false, new[] { new long[] { 103, 104 } }, null, 101, 102, 105));
+            ReconcileEngine().RunOnce();
+            Assert.True(_state.ReconcileRequired);
+            Assert.Null(_reconcile.CompletedAt);
+            Assert.Contains("103–104", _state.ReconcileProblem);
+
+            // Владелец подтвердил потерю в CRM — сверка завершается, потеря попадает в журнал кассы.
+            _transport.ReconcilePages.Add(RPage(105, 105, false, new[] { new long[] { 103, 104 } }, new[] { new long[] { 103, 104 } }, 101, 102, 105));
+            ReconcileEngine().RunOnce();
+            Assert.False(_state.ReconcileRequired);
+            Assert.Equal(105, _reconcile.CompletedAt);
+            Assert.Equal(103, _reconcile.Lost.Single()[0]);
+        }
+
+        [Fact]
+        public void A_reconciliation_error_stops_and_is_shown_without_advancing_anything()
+        {
+            Register();
+            _outbox.Counter = 100;
+            _transport.CrmMaxSeq = 101;
+            _reconcile.Fails = new ValidationException("Номер продажи уже занят");
+            _transport.ReconcilePages.Add(RPage(101, 101, false, null, null, 101));
+            ReconcileEngine().RunOnce();
+            Assert.True(_state.ReconcileRequired);
+            Assert.Null(_reconcile.CompletedAt);
+            Assert.Contains("остановлена", _state.ReconcileProblem);
+        }
+
+        [Fact]
+        public void Heartbeat_reports_the_reconciled_number_to_crm()
+        {
+            Register();
+            _state.ReconciledMaxSeq = 102;
+            _outbox.Counter = 102;
+            _transport.CrmMaxSeq = 102;
+            ReconcileEngine().RunOnce();
+            Assert.Equal(102, _transport.LastHeartbeat.ReconciledMaxSeq);
+        }
+
         private SyncEngine FullEngine() => new SyncEngine(_outbox, _state, _keys, _transport, _clock, _audit, _backfill, "1.1.0", 11, () => 0.5, _changes, new FakeImports());
 
         private static ChangesPage Page(long next, bool more, params ChangeItem[] items)

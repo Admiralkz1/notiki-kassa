@@ -49,7 +49,8 @@ namespace Notikikassa.Sync
             var json = Post(c.BaseUrl, "/api/pos/v1/heartbeat", c.Token, new JObject
             {
                 ["database_id"] = c.DatabaseId, ["app_version"] = c.AppVersion, ["schema"] = c.Schema,
-                ["local_max_seq"] = r.LocalMaxSeq, ["pending"] = r.Pending, ["last_error"] = Cut(r.LastError, 2000)
+                ["local_max_seq"] = r.LocalMaxSeq, ["pending"] = r.Pending, ["last_error"] = Cut(r.LastError, 2000),
+                ["reconciled_max_seq"] = r.ReconciledMaxSeq.HasValue ? (JToken)r.ReconciledMaxSeq.Value : JValue.CreateNull()
             });
             var result = new HeartbeatResult
             {
@@ -58,6 +59,8 @@ namespace Notikikassa.Sync
             };
             if (json["open_gaps"] is JArray gaps)
                 foreach (var g in gaps) result.OpenGaps.Add(new[] { (long)g[0], (long)g[1] });
+            if (json["confirmed_lost"] is JArray lost)
+                foreach (var g in lost) result.ConfirmedLost.Add(new[] { (long)g[0], (long)g[1] });
             return result;
         }
 
@@ -109,6 +112,61 @@ namespace Notikikassa.Sync
             return page;
         }
 
+        public CommandsPage GetCommands(SyncCredentials c)
+        {
+            var json = Send(HttpMethod.Get, c.BaseUrl, "/api/pos/v1/commands", c.Token, null);
+            var page = new CommandsPage { ServerTimeUtc = Time(json["server_time"]) };
+            if (json["commands"] is JArray list)
+                foreach (var t in list)
+                {
+                    if (!(t is JObject x)) continue;
+                    var p = x["params"] as JObject;
+                    page.Commands.Add(new RemoteCommand
+                    {
+                        Uid = (string)x["uid"], Type = (string)x["type"], TargetStaffUid = (string)x["target_staff_uid"], TargetShiftUid = (string)x["target_shift_uid"],
+                        OpeningAmount = Integer(p?["opening_amount"]), Mode = (string)p?["mode"], ActualAmount = Integer(p?["actual_amount"]), Reason = (string)x["reason"],
+                        IssuedAtUtc = Time(x["issued_at"]), ExpiresAtUtc = Time(x["expires_at"]),
+                        InitiatorPublicId = (string)x["initiator"]?["crm_user_public_id"], InitiatorName = (string)x["initiator"]?["name"]
+                    });
+                }
+            return page;
+        }
+
+        public void ReportCommand(SyncCredentials c, string uid, string status, string resultCode, string resultJson, string eventUid)
+        {
+            JToken result = JValue.CreateNull();
+            if (!string.IsNullOrEmpty(resultJson)) result = JObject.Parse(resultJson);
+            Post(c.BaseUrl, "/api/pos/v1/commands/" + Uri.EscapeDataString(uid) + "/status", c.Token, new JObject
+            {
+                ["database_id"] = c.DatabaseId, ["status"] = status, ["result_code"] = resultCode, ["result"] = result, ["event_uid"] = eventUid
+            });
+        }
+
+        public ReconcilePage GetReconcileEvents(SyncCredentials c, long afterSeq, int limit)
+        {
+            var json = Send(HttpMethod.Get, c.BaseUrl, "/api/pos/v1/reconcile/events?after_seq=" + afterSeq.ToString(CultureInfo.InvariantCulture)
+                + "&limit=" + limit.ToString(CultureInfo.InvariantCulture), c.Token, null);
+            var page = new ReconcilePage
+            {
+                MaxSeq = (long?)json["max_seq"] ?? 0, HasMore = (bool?)json["has_more"] ?? false, NextAfterSeq = (long?)json["next_after_seq"] ?? afterSeq
+            };
+            if (json["events"] is JArray events)
+                foreach (var t in events)
+                {
+                    if (!(t is JObject e)) continue;
+                    page.Events.Add(new ReconcileEvent
+                    {
+                        EventUid = (string)e["event_uid"], Seq = (long)e["seq"], Type = (string)e["type"], SchemaVersion = (int?)e["schema_version"] ?? 1,
+                        EntityUid = (string)e["entity_uid"], UserUid = (string)e["user_uid"], OccurredAt = Time(e["occurred_at"]),
+                        PayloadJson = e["payload"] is JObject po ? po.ToString(Formatting.None) : (string)e["payload"],
+                        PayloadSha256 = (string)e["payload_sha256"], Status = (string)e["status"]
+                    });
+                }
+            if (json["missing"] is JArray missing) foreach (var g in missing) page.Missing.Add(new[] { (long)g[0], (long)g[1] });
+            if (json["confirmed_lost"] is JArray lost) foreach (var g in lost) page.ConfirmedLost.Add(new[] { (long)g[0], (long)g[1] });
+            return page;
+        }
+
         /// <summary>Сумма — только целое число (тиыны): дробное или строка — ошибка формата, а не округление.</summary>
         private static long? Integer(JToken t)
         {
@@ -156,7 +214,8 @@ namespace Notikikassa.Sync
                 using (response)
                 {
                     JObject json = null;
-                    try { json = string.IsNullOrWhiteSpace(text) ? new JObject() : JObject.Parse(text); } catch (JsonException) { }
+                    // Даты не переводятся в DateTime: строки времени в содержимом событий (сверка) остаются ровно такими, как в CRM.
+                    try { json = string.IsNullOrWhiteSpace(text) ? new JObject() : ParseRaw(text); } catch (JsonException) { }
                     var status = (int)response.StatusCode;
                     var code = (string)json?["code"];
                     var message = (string)json?["message"] ?? response.ReasonPhrase;
@@ -171,6 +230,12 @@ namespace Notikikassa.Sync
                     throw new SyncTransportException(SyncFailureKind.Refused, message ?? $"Ошибка {status}", status, code);
                 }
             }
+        }
+
+        private static JObject ParseRaw(string text)
+        {
+            using (var reader = new JsonTextReader(new System.IO.StringReader(text)) { DateParseHandling = DateParseHandling.None })
+                return JObject.Load(reader);
         }
 
         private static Exception Root(Exception e) { while (e.InnerException != null) e = e.InnerException; return e; }

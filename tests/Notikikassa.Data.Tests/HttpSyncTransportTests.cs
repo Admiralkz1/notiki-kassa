@@ -142,5 +142,45 @@ namespace Notikikassa.Data.Tests
             t.SendStaffImport(Cred, "{\"staff\":[]}");
             Assert.Equal("https://crm-dev.notiki.kz/api/pos/v1/staff/import", h.Last.RequestUri.ToString());
         }
+
+
+        [Fact]
+        public void Commands_are_read_and_statuses_reported_with_the_database_id()
+        {
+            var h = new Handler { Respond = (r, b) => Json(HttpStatusCode.OK,
+                "{\"server_time\":\"2026-11-26T09:00:00.000Z\",\"commands\":[{\"uid\":\"c1\",\"type\":\"shift.close\",\"target_staff_uid\":null,\"target_shift_uid\":\"" + new string('a', 32) + "\"," +
+                "\"params\":{\"mode\":\"forced_unverified\"},\"reason\":\"ушёл\",\"status\":\"pending\",\"issued_at\":\"2026-11-26T08:00:00.000Z\",\"expires_at\":\"2026-11-26T10:00:00.000Z\"," +
+                "\"reauthenticated\":false,\"initiator\":{\"crm_user_public_id\":\"01J\",\"name\":\"Владелец\"}}]}") };
+            var t = new HttpSyncTransport(h);
+            var page = t.GetCommands(Cred);
+            var c = page.Commands[0];
+            Assert.Equal(new[] { "shift.close", "forced_unverified", "ушёл", "01J" }, new[] { c.Type, c.Mode, c.Reason, c.InitiatorPublicId });
+            Assert.Equal(new DateTime(2026, 11, 26, 10, 0, 0, DateTimeKind.Utc), c.ExpiresAtUtc);
+
+            h.Respond = (r, b) => Json(HttpStatusCode.OK, "{\"uid\":\"c1\",\"status\":\"completed\"}");
+            t.ReportCommand(Cred, "c1", "completed", "ok", "{\"shift_uid\":\"x\"}", "e1");
+            Assert.Equal("https://crm-dev.notiki.kz/api/pos/v1/commands/c1/status", h.Last.RequestUri.ToString());
+            var body = Raw(h.LastBody);
+            Assert.Equal(Cred.DatabaseId, (string)body["database_id"]);
+            Assert.Equal("x", (string)body["result"]["shift_uid"]);
+
+            h.Respond = (r, b) => Json((HttpStatusCode)409, "{\"code\":\"command_expired\",\"message\":\"Срок\",\"status\":\"expired\"}");
+            var ex = Assert.Throws<SyncTransportException>(() => t.ReportCommand(Cred, "c1", "executing", null, null, null));
+            Assert.Equal("command_expired", ex.Code);
+        }
+
+        [Fact]
+        public void Reconcile_events_keep_time_strings_exactly()
+        {
+            var h = new Handler { Respond = (r, b) => Json(HttpStatusCode.OK,
+                "{\"events\":[{\"event_uid\":\"e1\",\"seq\":101,\"type\":\"shift.opened\",\"schema_version\":1,\"entity_uid\":\"" + new string('a', 32) + "\",\"user_uid\":null," +
+                "\"occurred_at\":\"2026-11-26T09:00:00.120Z\",\"payload\":{\"opened_at\":\"2026-11-26T09:00:00.120Z\",\"opening_amount\":100},\"payload_sha256\":\"h\",\"status\":\"accepted\"}]," +
+                "\"missing\":[[103,104]],\"confirmed_lost\":[],\"max_seq\":105,\"has_more\":false,\"next_after_seq\":101}") };
+            var page = new HttpSyncTransport(h).GetReconcileEvents(Cred, 100, 200);
+            Assert.Equal("https://crm-dev.notiki.kz/api/pos/v1/reconcile/events?after_seq=100&limit=200", h.Last.RequestUri.ToString());
+            Assert.Contains("\"opened_at\":\"2026-11-26T09:00:00.120Z\"", page.Events[0].PayloadJson);
+            Assert.Equal(103, page.Missing[0][0]);
+            Assert.Equal(105, page.MaxSeq);
+        }
     }
 }

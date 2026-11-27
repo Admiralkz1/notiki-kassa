@@ -46,6 +46,9 @@ namespace Notikikassa.Data.Tests
             public void SendCatalogImport(SyncCredentials c, string body) { }
             public void SendStaffImport(SyncCredentials c, string body) { }
             public ChangesPage GetChanges(SyncCredentials c, long cursor, int limit) => new ChangesPage { NextCursor = cursor };
+            public CommandsPage GetCommands(SyncCredentials c) => new CommandsPage { ServerTimeUtc = DateTime.UtcNow };
+            public void ReportCommand(SyncCredentials c, string uid, string status, string code, string json, string eventUid) { }
+            public ReconcilePage GetReconcileEvents(SyncCredentials c, long after, int limit) => new ReconcilePage { MaxSeq = MaxSeq, NextAfterSeq = after };
         }
 
         private class Env : IDisposable

@@ -99,6 +99,12 @@ namespace Notikikassa.Data
         public DateTime? LastPruneUtc { get => Time("outbox_last_prune_at"); set => _meta.Set("outbox_last_prune_at", value.HasValue ? Db.Iso(value.Value) : ""); }
         public bool ImportSent { get => _meta.Get("crm_import_sent") == "1"; set => _meta.Set("crm_import_sent", value ? "1" : "0"); }
         public bool CatalogManaged => _meta.Get("catalog_managed") == "1";
+        public long ReconciledMaxSeq
+        {
+            get => long.TryParse(_meta.Get("reconciled_max_seq"), NumberStyles.None, CultureInfo.InvariantCulture, out var v) ? v : 0;
+            set => _meta.Set("reconciled_max_seq", value.ToString(CultureInfo.InvariantCulture));
+        }
+        public string ReconcileProblem { get => Nz(_meta.Get("reconcile_problem")); set => _meta.Set("reconcile_problem", value ?? ""); }
         public string DatabaseId => _meta.DatabaseId;
         public string TerminalCode => _meta.TerminalCode;
 

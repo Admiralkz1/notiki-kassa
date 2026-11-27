@@ -34,6 +34,8 @@ namespace Notikikassa.Core.Sync
         public int Acked { get; set; }
         public int Rejected { get; set; }
         public int ChangesApplied { get; set; }
+        public int CommandsDone { get; set; }
+        public bool Reconciled { get; set; }
         public string Error { get; set; }
     }
 
@@ -45,6 +47,10 @@ namespace Notikikassa.Core.Sync
         public string DevicePublicId { get; set; }
         public bool TerminalBlocked { get; set; }
         public bool ReconcileRequired { get; set; }
+        /// <summary>Что мешает завершить сверку (пропуски, конфликт).</summary>
+        public string ReconcileProblem { get; set; }
+        /// <summary>Команда владельца ждёт, пока кассир завершит или очистит текущий чек.</summary>
+        public bool CloseWaitingForCart { get; set; }
         public DateTime? LastSyncOkUtc { get; set; }
         public string LastError { get; set; }
         public int Pending { get; set; }
@@ -64,6 +70,8 @@ namespace Notikikassa.Core.Sync
         public const int MaxBatchesPerRun = 20;
         public const int ChangesPageSize = 500;
         public const int MaxChangePagesPerRun = 20;
+        public const int ReconcilePageSize = 200;
+        public const int MaxReconcilePagesPerRun = 50;
         public static readonly TimeSpan AckedRetention = TimeSpan.FromDays(90);
 
         private readonly IOutboxStore _outbox; private readonly ISyncStateStore _state; private readonly IDeviceKeyStore _keys;
@@ -71,13 +79,14 @@ namespace Notikikassa.Core.Sync
         private readonly IHistoryBackfill _backfill; private readonly string _appVersion; private readonly int _schema;
         private readonly Func<double> _random;
         private readonly IChangeFeedStore _changes; private readonly IImportSource _imports;
+        private readonly RemoteCommandProcessor _commands; private readonly IReconcileStore _reconcile;
         private readonly object _gate = new object();
 
         public SyncEngine(IOutboxStore outbox, ISyncStateStore state, IDeviceKeyStore keys, ISyncTransport transport, IClock clock,
             IAuditLog audit, IHistoryBackfill backfill, string appVersion, int schema, Func<double> random = null,
-            IChangeFeedStore changes = null, IImportSource imports = null)
+            IChangeFeedStore changes = null, IImportSource imports = null, RemoteCommandProcessor commands = null, IReconcileStore reconcile = null)
         {
-            _changes = changes; _imports = imports;
+            _changes = changes; _imports = imports; _commands = commands; _reconcile = reconcile;
             _outbox = outbox; _state = state; _keys = keys; _transport = transport; _clock = clock; _audit = audit;
             _backfill = backfill; _appVersion = appVersion; _schema = schema;
             var rnd = new Random();
@@ -131,6 +140,7 @@ namespace Notikikassa.Core.Sync
                 Registered = !string.IsNullOrEmpty(token) && !string.IsNullOrEmpty(_state.BaseUrl),
                 BaseUrl = _state.BaseUrl, DevicePublicId = _state.DevicePublicId, TerminalBlocked = _state.TerminalBlocked,
                 ReconcileRequired = _state.ReconcileRequired, LastSyncOkUtc = _state.LastSyncOkUtc, LastError = _state.LastSyncError,
+                ReconcileProblem = _state.ReconcileRequired ? _state.ReconcileProblem : null, CloseWaitingForCart = _commands != null && _commands.WaitingForCart,
                 Pending = _outbox.PendingCount(), Rejected = _outbox.Rejected(50)
             };
         }
@@ -151,7 +161,12 @@ namespace Notikikassa.Core.Sync
                 try
                 {
                     var localMax = _outbox.LocalMaxSeq();
-                    var hb = _transport.Heartbeat(cred, new HeartbeatRequest { LocalMaxSeq = localMax, Pending = _outbox.PendingCount(), LastError = _state.LastSyncError });
+                    var reconciled = _state.ReconciledMaxSeq;
+                    var hb = _transport.Heartbeat(cred, new HeartbeatRequest
+                    {
+                        LocalMaxSeq = localMax, Pending = _outbox.PendingCount(), LastError = _state.LastSyncError,
+                        ReconciledMaxSeq = reconciled > 0 ? reconciled : (long?)null
+                    });
                     _state.ServerTimeOffsetMs = (long)(hb.ServerTimeUtc - _clock.UtcNow).TotalMilliseconds;
                     ApplyReconcile(hb.ReconcileRequired, hb.MaxSeq, localMax);
                     if (!_state.ReconcileRequired) SendBatches(cred, result);
@@ -159,6 +174,8 @@ namespace Notikikassa.Core.Sync
                     // Лента применяется и в режиме сверки: каталог и сотрудники нужны для восстановления записей (6.7).
                     SendImportsOnce(cred, result);
                     PullChanges(cred, result);
+                    if (_state.ReconcileRequired && _reconcile != null) Reconcile(cred, result);
+                    if (_commands != null) RunCommands(cred, result);
                     _state.LastSyncOkUtc = _clock.UtcNow;
                     _state.LastSyncError = result.Error;
                 }
@@ -270,6 +287,70 @@ namespace Notikikassa.Core.Sync
                 result.ChangesApplied += page.Items.Count;
                 if (!page.HasMore) return;
             }
+        }
+
+        /// <summary>
+        /// Сверка после восстановления копии (план 6.7). Касса забирает принятые CRM события после своего номера и
+        /// восстанавливает по ним записи. Режим снимается только если все события применены и в диапазоне нет номеров,
+        /// которых нет и в CRM, — либо каждый такой пропуск владелец подтвердил в CRM как потерю (6.8). Простое продвижение
+        /// счётчика без этой проверки запрещено.
+        /// </summary>
+        private void Reconcile(SyncCredentials cred, SyncRunResult result)
+        {
+            var after = _outbox.LocalMaxSeq();
+            var missing = new List<long[]>(); var lost = new List<long[]>(); var skipped = new List<long>();
+            long maxSeq = after; var complete = false;
+            try
+            {
+                for (var p = 0; p < MaxReconcilePagesPerRun; p++)
+                {
+                    var page = _transport.GetReconcileEvents(cred, after, ReconcilePageSize);
+                    maxSeq = Math.Max(maxSeq, page.MaxSeq);
+                    missing.AddRange(page.Missing);
+                    foreach (var r in page.ConfirmedLost) if (!lost.Any(x => x[0] == r[0] && x[1] == r[1])) lost.Add(r);
+                    skipped.AddRange(_reconcile.ApplyPage(page.Events, missing.Concat(lost).ToList()));
+                    after = Math.Max(after, page.NextAfterSeq);
+                    if (!page.HasMore) { complete = true; break; }
+                }
+            }
+            catch (SyncTransportException ex) when (ex.Kind == SyncFailureKind.Refused)
+            {
+                Problem(result, "Сверка с CRM: " + ex.Message);
+                return;
+            }
+            catch (Exception ex) when (!(ex is SyncTransportException))
+            {
+                Problem(result, "Сверка с CRM остановлена: " + ex.Message);
+                return;
+            }
+            if (!complete) return; // продолжится в следующем цикле
+
+            var unresolved = missing.Where(m => !lost.Any(l => l[0] <= m[0] && l[1] >= m[1])).ToList();
+            if (unresolved.Count > 0)
+            {
+                Problem(result, "Сверка не завершена: CRM не получала события № " + string.Join(", ", unresolved.Select(r => r[0] == r[1] ? r[0].ToString() : r[0] + "–" + r[1]))
+                    + ". Если они потеряны, владелец подтверждает это в CRM; после этого сверка завершится сама.");
+                return;
+            }
+            _reconcile.Complete(maxSeq, lost);
+            _state.ReconcileRequired = false;
+            _state.ReconciledMaxSeq = maxSeq;
+            _state.ReconcileProblem = skipped.Count == 0 ? null
+                : "Не восстановлены события № " + string.Join(", ", skipped) + ": они зависят от событий, потеря которых подтверждена.";
+            _audit.Write(null, "reconcile_completed", "terminal", null);
+            result.Reconciled = true;
+        }
+
+        private void Problem(SyncRunResult result, string message)
+        {
+            _state.ReconcileProblem = message;
+            result.Error = message;
+        }
+
+        private void RunCommands(SyncCredentials cred, SyncRunResult result)
+        {
+            try { result.CommandsDone = _commands.Run(cred); }
+            catch (SyncTransportException ex) when (ex.Kind == SyncFailureKind.Refused) { result.Error = "Команды CRM: " + ex.Message; }
         }
 
         private void HandleFailure(SyncTransportException ex, SyncRunResult result)
