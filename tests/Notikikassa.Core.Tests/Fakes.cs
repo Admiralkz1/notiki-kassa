@@ -25,6 +25,7 @@ namespace Notikikassa.Core.Tests
         public bool OwnerExists() => Items.Any(u => u.Role == Role.Owner);
         public User GetById(long id) => Items.FirstOrDefault(u => u.Id == id);
         public User GetByLogin(string login) => Items.FirstOrDefault(u => string.Equals(u.Login, login, StringComparison.OrdinalIgnoreCase));
+        public User GetByUid(string uid) => Items.FirstOrDefault(u => u.Uid == uid);
         public IList<User> List() => Items.ToList();
         public long Insert(User u) { u.Id = Items.Count + 1; Items.Add(u); return u.Id; }
         public void Update(User u) { }
@@ -64,8 +65,30 @@ namespace Notikikassa.Core.Tests
         public Shift GetOpenForUser(long userId) => Items.FirstOrDefault(s => s.CashierId == userId && s.Status == ShiftStatus.Open);
         public Shift GetById(long id) => Items.FirstOrDefault(s => s.Id == id);
         public IList<Shift> ListOpen() => Items.Where(s => s.Status == ShiftStatus.Open).OrderBy(s => s.OpenedAt).ToList();
-        public long Insert(Shift s, AuditRecord audit = null) { s.Id = Items.Count + 1; Items.Add(s); return s.Id; }
-        public void Close(Shift s, AuditRecord audit = null) { }
+        public List<AuditRecord> Audits = new List<AuditRecord>();
+        public List<string> Events = new List<string>();
+        public long Insert(Shift s, AuditRecord audit = null)
+        {
+            s.Id = Items.Count + 1; if (string.IsNullOrEmpty(s.Uid)) s.Uid = Identity.NewUid(); Items.Add(s);
+            if (audit != null) Audits.Add(audit); Events.Add("shift.opened"); return s.Id;
+        }
+        public void Close(Shift s, AuditRecord audit = null) { if (audit != null) Audits.Add(audit); Events.Add("shift.closed:" + (s.CloseMode ?? "counted_local")); }
+        public Shift GetByUid(string uid) => Items.FirstOrDefault(s => s.Uid == uid);
+        public void RequestClose(long shiftId, string requestUid, string via, string commandUid, string initiatorJson, DateTime at, AuditRecord audit)
+        {
+            var s = GetById(shiftId);
+            if (s == null || s.Status != ShiftStatus.Open || s.CloseRequested) return;
+            s.CloseRequested = true; Audits.Add(audit); Events.Add("shift.close_requested:" + via);
+        }
+        public bool CancelCloseRequest(long shiftId, string commandUid, DateTime at, AuditRecord audit)
+        {
+            var s = GetById(shiftId);
+            if (s == null || !s.CloseRequested || s.Status != ShiftStatus.Open) return false;
+            s.CloseRequested = false; Audits.Add(audit); Events.Add("shift.close_request_cancelled"); return true;
+        }
+        public bool HasActiveCloseRequest(long shiftId) { var s = GetById(shiftId); return s != null && s.Status == ShiftStatus.Open && s.CloseRequested; }
+        public List<ShiftCount> Counts = new List<ShiftCount>();
+        public long RecordCount(ShiftCount n, AuditRecord audit) { n.Id = Counts.Count + 1; Counts.Add(n); Events.Add("shift.count_recorded"); return n.Id; }
         public Money CashSalesTotal(long shiftId) =>
             Sales == null ? Money.Zero : new Money(Sales.Items.Where(x => x.ShiftId == shiftId && x.PaymentMethod == PaymentMethod.Cash).Sum(x => x.Total.Minor));
         public long AddMovement(CashMovement m, AuditRecord audit = null) { m.Id = MovementItems.Count + 1; MovementItems.Add(m); return m.Id; }

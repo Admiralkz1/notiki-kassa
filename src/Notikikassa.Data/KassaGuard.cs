@@ -15,7 +15,8 @@ namespace Notikikassa.Data
     /// </summary>
     internal static class KassaGuard
     {
-        public static void Check(SQLiteConnection c, KassaOperation op, AuditRecord audit)
+        /// <param name="shiftId">Смена операции: при активном запросе закрытия продажи, возвраты и движения наличных в ней запрещены (план 7.4).</param>
+        public static void Check(SQLiteConnection c, KassaOperation op, AuditRecord audit, long? shiftId = null)
         {
             if (Sql.Text(c, "SELECT value FROM app_meta WHERE key='reconcile_required'") == "1")
                 throw new ValidationException("Требуется сверка с CRM: база восстановлена из резервной копии. Денежные операции недоступны до сверки — подключите кассу к интернету.");
@@ -23,6 +24,8 @@ namespace Notikikassa.Data
             // пользователь перечитывается внутри транзакции операции.
             if (audit?.UserId != null && Sql.Scalar(c, "SELECT COUNT(*) FROM users WHERE id=@u AND is_active=1", "@u", audit.UserId.Value) == 0)
                 throw new ValidationException("Доступ сотрудника отключён. Обратитесь к владельцу.");
+            if (shiftId.HasValue && op != KassaOperation.OpenShift && op != KassaOperation.CloseShift && CloseRequested(c, shiftId.Value))
+                throw new ValidationException("Смена закрывается по запросу владельца: новые операции в ней запрещены.");
             if (Sql.Text(c, "SELECT value FROM app_meta WHERE key='terminal_blocked'") != "1") return;
 
             var ownerReauth = audit != null && audit.Reauthenticated && audit.UserId.HasValue
@@ -32,5 +35,10 @@ namespace Notikikassa.Data
                 ? "Касса отключена в CRM. Закрыть смену и изъять наличные может только владелец после повторного ввода пароля."
                 : "Касса отключена в CRM: продажи, возвраты, открытие смены и внесения запрещены до повторной регистрации. Данные сохранены.");
         }
+
+        /// <summary>У открытой смены есть активный (не отменённый) запрос закрытия.</summary>
+        public static bool CloseRequested(SQLiteConnection c, long shiftId) =>
+            Sql.Scalar(c, @"SELECT COUNT(*) FROM shift_close_requests q JOIN kassa_shifts s ON s.id = q.shift_id
+                            WHERE q.shift_id=@s AND q.cancelled_at IS NULL AND s.status='open'", "@s", shiftId) > 0;
     }
 }

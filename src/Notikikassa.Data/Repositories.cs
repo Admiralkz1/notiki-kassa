@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Data.SQLite;
 using Notikikassa.Core;
@@ -38,6 +38,7 @@ namespace Notikikassa.Data
         public bool OwnerExists() { using (var c = _db.Open()) return Sql.Scalar(c, "SELECT COUNT(*) FROM users WHERE role='owner'") > 0; }
         public User GetById(long id) => One("WHERE id=@id", "@id", id);
         public User GetByLogin(string login) => One("WHERE login=@l", "@l", login ?? "");
+        public User GetByUid(string uid) => One("WHERE uid=@u", "@u", uid ?? "");
 
         public IList<User> List()
         {
@@ -106,8 +107,8 @@ namespace Notikikassa.Data
         {
             if (r == null) return;
             var at = r.CreatedAt == default(DateTime) ? DateTime.UtcNow : r.CreatedAt;
-            using (var cmd = Sql.Cmd(c, "INSERT INTO audit_log(user_id,action,entity_type,entity_id,created_at) VALUES(@u,@a,@t,@e,@c)",
-                "@u", r.UserId, "@a", r.Action, "@t", r.EntityType, "@e", r.EntityId ?? defaultEntityId, "@c", Db.Iso(at)))
+            using (var cmd = Sql.Cmd(c, "INSERT INTO audit_log(user_id,action,entity_type,entity_id,created_at,details) VALUES(@u,@a,@t,@e,@c,@d)",
+                "@u", r.UserId, "@a", r.Action, "@t", r.EntityType, "@e", r.EntityId ?? defaultEntityId, "@c", Db.Iso(at), "@d", r.Details))
                 cmd.ExecuteNonQuery();
         }
     }

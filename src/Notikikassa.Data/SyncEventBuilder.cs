@@ -13,42 +13,98 @@ namespace Notikikassa.Data
     {
         public static void ShiftOpened(SQLiteConnection c, long shiftId, long? actorUserId)
         {
-            using (var cmd = Sql.Cmd(c, "SELECT s.uid, u.uid, s.opening_amount_minor, s.opened_at FROM kassa_shifts s JOIN users u ON u.id = s.cashier_id WHERE s.id=@id", "@id", shiftId))
+            using (var cmd = Sql.Cmd(c, "SELECT s.uid, u.uid, s.opening_amount_minor, s.opened_at, s.opened_via, s.opened_command_uid FROM kassa_shifts s JOIN users u ON u.id = s.cashier_id WHERE s.id=@id", "@id", shiftId))
             using (var r = cmd.ExecuteReader())
             {
                 if (!r.Read()) throw new InvalidOperationException("Смена не найдена для события.");
                 var shiftUid = r.GetString(0); var cashierUid = r.GetString(1); var openedAt = r.GetString(3);
-                OutboxWriter.Enqueue(c, SyncEventTypes.ShiftOpened, shiftUid, OutboxWriter.Uid(c, "users", actorUserId) ?? cashierUid, Db.ParseIso(openedAt), new JObject
+                var payload = new JObject
                 {
                     ["shift_uid"] = shiftUid,
                     ["cashier_uid"] = cashierUid,
                     ["opening_amount"] = r.GetInt64(2),
                     ["opened_at"] = openedAt,
-                    ["opened_via"] = "local"
-                });
+                    ["opened_via"] = Db.Str(r.GetValue(4)) == "remote" ? "remote" : "local"
+                };
+                // Поле добавляется только у удалённого открытия: содержимое прежних событий не меняется.
+                if (!r.IsDBNull(5)) payload["command_uid"] = r.GetString(5);
+                // Удалённое открытие: пользователь события — целевой кассир (инициатор из CRM локальным пользователем не является).
+                OutboxWriter.Enqueue(c, SyncEventTypes.ShiftOpened, shiftUid, OutboxWriter.Uid(c, "users", actorUserId) ?? cashierUid, Db.ParseIso(openedAt), payload);
             }
         }
 
         /// <param name="closedByUserId">Кто закрыл; null — неизвестно (выгрузка истории).</param>
         public static void ShiftClosed(SQLiteConnection c, long shiftId, long? closedByUserId)
         {
-            using (var cmd = Sql.Cmd(c, @"SELECT s.uid, u.uid, s.expected_closing_amount_minor, s.actual_closing_amount_minor, s.difference_minor, s.closed_at
+            using (var cmd = Sql.Cmd(c, @"SELECT s.uid, u.uid, s.expected_closing_amount_minor, s.actual_closing_amount_minor, s.difference_minor, s.closed_at,
+                                                s.close_mode, s.closed_by_user_id, s.close_reason, s.closed_command_uid
                                          FROM kassa_shifts s JOIN users u ON u.id = s.cashier_id WHERE s.id=@id AND s.status='closed'", "@id", shiftId))
             using (var r = cmd.ExecuteReader())
             {
                 if (!r.Read()) throw new InvalidOperationException("Закрытая смена не найдена для события.");
                 var shiftUid = r.GetString(0); var closedAt = r.GetString(5);
-                var closedBy = OutboxWriter.Uid(c, "users", closedByUserId);
-                OutboxWriter.Enqueue(c, SyncEventTypes.ShiftClosed, shiftUid, closedBy, Db.ParseIso(closedAt), new JObject
+                var closedBy = OutboxWriter.Uid(c, "users", closedByUserId ?? (r.IsDBNull(7) ? (long?)null : r.GetInt64(7)));
+                var payload = new JObject
                 {
                     ["shift_uid"] = shiftUid,
                     ["cashier_uid"] = r.GetString(1),
                     ["expected_amount"] = r.GetInt64(2),
-                    ["actual_amount"] = r.GetInt64(3),
-                    ["difference"] = r.GetInt64(4),
-                    ["close_mode"] = "counted_local",
+                    // Закрытие без пересчёта: фактическая сумма неизвестна (Р16).
+                    ["actual_amount"] = r.IsDBNull(3) ? JValue.CreateNull() : (JToken)r.GetInt64(3),
+                    ["difference"] = r.IsDBNull(4) ? JValue.CreateNull() : (JToken)r.GetInt64(4),
+                    ["close_mode"] = Db.Str(r.GetValue(6)) ?? "counted_local",
                     ["closed_by_uid"] = closedBy,
                     ["closed_at"] = closedAt
+                };
+                // Только если заданы: содержимое прежних событий не меняется.
+                if (!r.IsDBNull(8)) payload["reason"] = r.GetString(8);
+                if (!r.IsDBNull(9)) payload["command_uid"] = r.GetString(9);
+                OutboxWriter.Enqueue(c, SyncEventTypes.ShiftClosed, shiftUid, closedBy, Db.ParseIso(closedAt), payload);
+            }
+        }
+
+        public static void CloseRequested(SQLiteConnection c, long requestId)
+        {
+            using (var cmd = Sql.Cmd(c, "SELECT q.uid, s.uid, q.requested_at, q.requested_via, q.command_uid FROM shift_close_requests q JOIN kassa_shifts s ON s.id = q.shift_id WHERE q.id=@id", "@id", requestId))
+            using (var r = cmd.ExecuteReader())
+            {
+                if (!r.Read()) throw new InvalidOperationException("Запрос закрытия не найден для события.");
+                var uid = r.GetString(0); var at = r.GetString(2);
+                OutboxWriter.Enqueue(c, SyncEventTypes.ShiftCloseRequested, uid, null, Db.ParseIso(at), new JObject
+                {
+                    ["request_uid"] = uid, ["shift_uid"] = r.GetString(1), ["requested_at"] = at, ["requested_via"] = r.GetString(3),
+                    ["command_uid"] = r.IsDBNull(4) ? JValue.CreateNull() : (JToken)r.GetString(4)
+                });
+            }
+        }
+
+        public static void CloseRequestCancelled(SQLiteConnection c, long requestId, string commandUid)
+        {
+            using (var cmd = Sql.Cmd(c, "SELECT q.uid, s.uid, q.cancelled_at FROM shift_close_requests q JOIN kassa_shifts s ON s.id = q.shift_id WHERE q.id=@id AND q.cancelled_at IS NOT NULL", "@id", requestId))
+            using (var r = cmd.ExecuteReader())
+            {
+                if (!r.Read()) throw new InvalidOperationException("Отменённый запрос закрытия не найден для события.");
+                var uid = r.GetString(0); var at = r.GetString(2);
+                OutboxWriter.Enqueue(c, SyncEventTypes.ShiftCloseRequestCancelled, uid, null, Db.ParseIso(at), new JObject
+                {
+                    ["request_uid"] = uid, ["shift_uid"] = r.GetString(1), ["cancelled_at"] = at,
+                    ["command_uid"] = commandUid == null ? JValue.CreateNull() : (JToken)commandUid
+                });
+            }
+        }
+
+        public static void CountRecorded(SQLiteConnection c, long countId)
+        {
+            using (var cmd = Sql.Cmd(c, @"SELECT n.uid, s.uid, n.actual_amount_minor, n.difference_minor, u.uid, n.counted_at
+                                         FROM shift_counts n JOIN kassa_shifts s ON s.id = n.shift_id JOIN users u ON u.id = n.counted_by_user_id WHERE n.id=@id", "@id", countId))
+            using (var r = cmd.ExecuteReader())
+            {
+                if (!r.Read()) throw new InvalidOperationException("Пересчёт не найден для события.");
+                var uid = r.GetString(0); var by = r.GetString(4); var at = r.GetString(5);
+                OutboxWriter.Enqueue(c, SyncEventTypes.ShiftCountRecorded, uid, by, Db.ParseIso(at), new JObject
+                {
+                    ["count_uid"] = uid, ["shift_uid"] = r.GetString(1), ["actual_amount"] = r.GetInt64(2), ["difference"] = r.GetInt64(3),
+                    ["counted_by_uid"] = by, ["counted_at"] = at
                 });
             }
         }
