@@ -26,7 +26,7 @@ namespace Notikikassa.Data
 
         public IList<long> ApplyPage(IList<ReconcileEvent> events, IList<long[]> gaps)
         {
-            var skipped = new List<long>();
+            var skipped = new List<long>(); var restored = 0;
             var now = Db.Iso(DateTime.UtcNow);
             using (var c = _db.Open())
             using (var tx = c.BeginTransaction())
@@ -58,8 +58,9 @@ namespace Notikikassa.Data
                                   VALUES(@seq,@eu,@t,@v,@ent,@u,@o,@p,@h,'acked',@now,@now)",
                             "@seq", e.Seq, "@eu", e.EventUid, "@t", e.Type, "@v", e.SchemaVersion < 1 ? 1 : e.SchemaVersion, "@ent", e.EntityUid, "@u", e.UserUid,
                             "@o", Db.Iso(e.OccurredAt), "@p", e.PayloadJson, "@h", e.PayloadSha256, "@now", now);
+                        restored++;
                     }
-                    if (events.Count > 0)
+                    if (restored > 0 || skipped.Count > 0)
                         Exec(c, "INSERT INTO audit_log(user_id,action,entity_type,entity_id,created_at,details) VALUES(NULL,'restored_from_crm','terminal',NULL,@t,@d)",
                             "@t", now, "@d", new JObject { ["from_seq"] = events.Min(x => x.Seq), ["to_seq"] = events.Max(x => x.Seq), ["skipped"] = new JArray(skipped) }.ToString(Formatting.None));
                     tx.Commit();

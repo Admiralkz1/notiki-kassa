@@ -77,20 +77,26 @@ namespace Notikikassa.Data
             // Название в SQLite уникально. Совпадение с локальной категорией без uid из CRM — та же категория (CRM при импорте
             // сопоставляет категории по названию): она получает uid из CRM. Совпадение с другой категорией CRM (например,
             // названия поменяли местами) — временно уточняется, следующее изменение ленты его исправит.
-            using (var cmd = Sql.Cmd(c, "SELECT id, managed_by_crm FROM categories WHERE name=@n AND uid<>@u", "@n", name, "@u", x.Uid))
+            // Сравнение без учёта регистра — в C#: NOCASE в SQLite не сворачивает кириллицу («мыши» ≠ «Мыши»), а CRM (MySQL) сворачивает.
+            long? otherId = null; var otherManaged = false;
+            using (var cmd = Sql.Cmd(c, "SELECT id, name, managed_by_crm FROM categories WHERE uid<>@u", "@u", x.Uid))
             using (var r = cmd.ExecuteReader())
-                if (r.Read())
-                {
-                    var otherId = r.GetInt64(0); var otherManaged = r.GetInt64(1) == 1;
-                    r.Close();
-                    if (!otherManaged && id == null)
+                while (r.Read())
+                    if (string.Equals(r.GetString(1).Trim(), name, StringComparison.OrdinalIgnoreCase))
                     {
-                        Exec(c, "UPDATE categories SET uid=@u WHERE id=@id", "@u", x.Uid, "@id", otherId);
-                        id = otherId;
+                        otherId = r.GetInt64(0); otherManaged = r.GetInt64(2) == 1;
+                        break;
                     }
-                    else
-                        Exec(c, "UPDATE categories SET name = name || ' (' || substr(uid,1,6) || ')' WHERE id=@id", "@id", otherId);
+            if (otherId != null)
+            {
+                if (!otherManaged && id == null)
+                {
+                    Exec(c, "UPDATE categories SET uid=@u WHERE id=@id", "@u", x.Uid, "@id", otherId.Value);
+                    id = otherId;
                 }
+                else
+                    Exec(c, "UPDATE categories SET name = name || ' (' || substr(uid,1,6) || ')' WHERE id=@id", "@id", otherId.Value);
+            }
             if (id == null)
                 Exec(c, "INSERT INTO categories(uid,name,sort_order,is_active,created_at,managed_by_crm) VALUES(@u,@n,@s,@a,@t,1)",
                     "@u", x.Uid, "@n", name, "@s", x.SortOrder, "@a", x.IsActive ? 1 : 0, "@t", now);
