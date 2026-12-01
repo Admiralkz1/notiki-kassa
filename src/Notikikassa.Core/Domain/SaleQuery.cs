@@ -70,6 +70,18 @@ namespace Notikikassa.Core.Domain
         public SaleFilter Clone() => (SaleFilter)MemberwiseClone();
     }
 
+    /// <summary>Подпись «товары» в списке продаж: не длиннее MaxLength знаков, обрезка заканчивается многоточием.</summary>
+    public static class SaleItemsText
+    {
+        public const int MaxLength = 100;
+
+        public static string Limit(string text, int max = MaxLength)
+        {
+            if (string.IsNullOrEmpty(text) || text.Length <= max) return text ?? "";
+            return text.Substring(0, max - 1).TrimEnd(' ', ',') + "…";
+        }
+    }
+
     public class SaleSummary
     {
         public long Id { get; set; }
@@ -86,6 +98,8 @@ namespace Notikikassa.Core.Domain
         public Money Total { get; set; }
         public Money RefundedTotal { get; set; }
         public PaymentMethod PaymentMethod { get; set; }
+        /// <summary>Что продано, одной строкой: «Наушники 2 шт, Мышь 1 шт» (названия на момент продажи, в порядке строк чека).</summary>
+        public string ItemsText { get; set; } = "";
         public bool HasDiscount => DiscountBasisPoints > 0;
         public RefundStatus Status => RefundStatusRules.Of(Total, RefundedTotal);
     }
