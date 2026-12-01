@@ -10,6 +10,8 @@ namespace Notikikassa.Core.Services
     {
         public long SaleItemId { get; set; }
         public int Quantity { get; set; }
+        /// <summary>Вернуть товар на склад (решение кассира).</summary>
+        public bool Restock { get; set; }
     }
 
     public class RefundService
@@ -34,7 +36,7 @@ namespace Notikikassa.Core.Services
 
             // Объединяем дубликаты строк, чтобы лимит проверялся по сумме.
             var wanted = (lines ?? Enumerable.Empty<RefundLineRequest>())
-                .GroupBy(l => l.SaleItemId).Select(g => new RefundLineRequest { SaleItemId = g.Key, Quantity = g.Sum(x => x.Quantity) }).ToList();
+                .GroupBy(l => l.SaleItemId).Select(g => new RefundLineRequest { SaleItemId = g.Key, Quantity = g.Sum(x => x.Quantity), Restock = g.Any(x => x.Restock) }).ToList();
             if (wanted.Count == 0) throw new ValidationException("Выберите позиции для возврата.");
 
             var refund = new Refund
@@ -51,7 +53,7 @@ namespace Notikikassa.Core.Services
                 // Сумма — доля от фактически оплаченной суммы строки (цена на момент продажи с учётом скидки).
                 var amount = Discounts.RefundAmount(line.Item.LineTotal, line.Item.Quantity, line.RefundedQuantity, w.Quantity);
                 if (amount.Minor <= 0) throw new ValidationException($"«{line.Item.ItemNameSnapshot}»: сумма возврата получается нулевой.");
-                refund.Items.Add(new RefundItem { SaleItemId = w.SaleItemId, Quantity = w.Quantity, Amount = amount });
+                refund.Items.Add(new RefundItem { SaleItemId = w.SaleItemId, Quantity = w.Quantity, Amount = amount, Restock = w.Restock });
                 total = total + amount;
             }
             refund.Amount = total;
@@ -67,12 +69,12 @@ namespace Notikikassa.Core.Services
         }
 
         /// <summary>Возвращает всё, что ещё не возвращено по продаже.</summary>
-        public Refund RefundFull(User actor, long saleId, string reason)
+        public Refund RefundFull(User actor, long saleId, string reason, bool restock = false)
         {
             Permissions.Require(actor, Permission.Refund);
             var details = _sales.GetDetails(saleId) ?? throw new ValidationException("Продажа не найдена.");
             var lines = details.Lines.Where(l => l.RemainingQuantity > 0)
-                .Select(l => new RefundLineRequest { SaleItemId = l.Item.Id, Quantity = l.RemainingQuantity }).ToList();
+                .Select(l => new RefundLineRequest { SaleItemId = l.Item.Id, Quantity = l.RemainingQuantity, Restock = restock }).ToList();
             if (lines.Count == 0) throw new ValidationException("Продажа уже полностью возвращена.");
             return Refund(actor, saleId, lines, reason);
         }

@@ -20,6 +20,12 @@ namespace Notikikassa.Desktop.ViewModels
         public string Name => Item.Name;
         public string PriceText => Item.SalePrice.ToString();
         public RelayCommand AddCommand { get; set; }
+        /// <summary>Остаток по данным CRM (только показ); null — склад по этой позиции не ведётся или данных ещё нет.</summary>
+        public StockInfo Stock { get; set; }
+        public string StockText => Stock?.Text ?? "";
+        public Visibility StockVisibility => Stock != null && Stock.Show ? Visibility.Visible : Visibility.Collapsed;
+        public System.Windows.Media.Brush StockBrush => Stock != null && Stock.IsOut ? System.Windows.Media.Brushes.Firebrick
+            : Stock != null && Stock.IsLow ? System.Windows.Media.Brushes.DarkOrange : System.Windows.Media.Brushes.Gray;
     }
 
     public class CartLineViewModel : ViewModelBase
@@ -50,7 +56,7 @@ namespace Notikikassa.Desktop.ViewModels
         private readonly AppServices _ctx; private readonly User _user;
         private readonly Cart _cart = new Cart();
         private string _search = ""; private Category _filter; private string _error; private bool _busy; private bool _hasShift;
-        private string _discountText = ""; private string _discountError;
+        private string _discountText = ""; private string _discountError; private string _stockWarning;
         private PaymentOption _payment; private string _lastSale;
 
         public ObservableCollection<ItemCardViewModel> Cards { get; } = new ObservableCollection<ItemCardViewModel>();
@@ -78,6 +84,9 @@ namespace Notikikassa.Desktop.ViewModels
         public Category FilterCategory { get => _filter; set { if (Set(ref _filter, value)) ReloadCards(); } }
         public PaymentOption Payment { get => _payment; set => Set(ref _payment, value); }
         public string Error { get => _error; set => Set(ref _error, value); }
+        /// <summary>Предупреждение об остатке (не запрет): продажа из-за остатка не блокируется, офлайн остаток может быть устаревшим.</summary>
+        public string StockWarning { get => _stockWarning; private set { if (Set(ref _stockWarning, value)) Raise("StockWarningVisibility"); } }
+        public Visibility StockWarningVisibility => string.IsNullOrEmpty(_stockWarning) ? Visibility.Collapsed : Visibility.Visible;
         public string LastSale { get => _lastSale; set => Set(ref _lastSale, value); }
         public bool HasShift { get => _hasShift; private set { if (Set(ref _hasShift, value)) { Raise("NoShiftVisibility"); } } }
         public Visibility NoShiftVisibility => HasShift ? Visibility.Collapsed : Visibility.Visible;
@@ -129,11 +138,21 @@ namespace Notikikassa.Desktop.ViewModels
         private void ReloadCards()
         {
             Cards.Clear();
-            foreach (var i in _ctx.Catalog.Search(_user, _search, _filter?.Id, includeInactive: false))
+            var found = _ctx.Catalog.Search(_user, _search, _filter?.Id, includeInactive: false).ToList();
+            var stock = SafeStock(found.Select(x => x.Id));
+            foreach (var i in found)
             {
                 var item = i;
-                Cards.Add(new ItemCardViewModel { Item = item, Thumb = _ctx.Images.LoadThumb(item.ImagePath), AddCommand = new RelayCommand(() => Add(item)) });
+                stock.TryGetValue(item.Id, out var info);
+                Cards.Add(new ItemCardViewModel { Item = item, Thumb = _ctx.Images.LoadThumb(item.ImagePath), Stock = info, AddCommand = new RelayCommand(() => Add(item)) });
             }
+        }
+
+        // Остаток нужен только для показа: ошибка чтения остатка никогда не мешает продавать.
+        private System.Collections.Generic.IDictionary<long, StockInfo> SafeStock(System.Collections.Generic.IEnumerable<long> ids)
+        {
+            try { return _ctx.Stock?.Get(ids) ?? new System.Collections.Generic.Dictionary<long, StockInfo>(); }
+            catch { return new System.Collections.Generic.Dictionary<long, StockInfo>(); }
         }
 
         private void Add(CatalogItem item)
@@ -154,6 +173,9 @@ namespace Notikikassa.Desktop.ViewModels
         {
             Lines.Clear();
             foreach (var l in _cart.Lines) Lines.Add(new CartLineViewModel(l, this));
+            var stock = SafeStock(_cart.Lines.Select(l => l.CatalogItemId));
+            StockWarning = string.Join("\n", _cart.Lines.Where(l => stock.TryGetValue(l.CatalogItemId, out var s) && s.Show && l.Quantity > s.OnHand)
+                .Select(l => $"«{l.Name}»: по данным кассы осталось {stock[l.CatalogItemId].OnHand} {stock[l.CatalogItemId].Unit}. Продажа возможна."));
             NotifyTotals();
         }
 

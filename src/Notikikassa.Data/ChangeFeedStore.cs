@@ -41,6 +41,7 @@ namespace Notikikassa.Data
                     var ordered = items.Where(i => i.Type == "category")
                         .Concat(items.Where(i => i.Type == "catalog_item"))
                         .Concat(items.Where(i => i.Type == "catalog_alias"))
+                        .Concat(items.Where(i => i.Type == "inventory_snapshot"))
                         .Concat(items.Where(i => i.Type == "staff"));
                     var counts = new Dictionary<string, int>();
                     foreach (var item in ordered)
@@ -50,6 +51,7 @@ namespace Notikikassa.Data
                             case "category": Category(c, item, now); break;
                             case "catalog_item": Item(c, item, now); break;
                             case "catalog_alias": Alias(c, item, now); break;
+                            case "inventory_snapshot": Snapshot(c, item, now); break;
                             case "staff": Staff(c, item, now); break;
                             default: continue; // неизвестный тип из более новой CRM пропускается, а не ломает обмен
                         }
@@ -126,6 +128,22 @@ namespace Notikikassa.Data
                 // Фото (image_path) — локальное и не трогается.
                 Exec(c, @"UPDATE catalog_items SET type=@t,category_id=@cat,name=@n,description=@d,sku=@sku,barcode=@bc,sale_price_minor=@sp,
                           purchase_price_minor=@pp,is_active=@a,updated_at=@now,managed_by_crm=1 WHERE uid=@u", p);
+        }
+
+        /// <summary>
+        /// Остаток из CRM хранится как есть и никогда не правится на кассе. Снимок старше уже принятого (меньший through_seq)
+        /// не затирает новый: лента идёт по порядку, но повтор страницы не должен откатывать остаток.
+        /// </summary>
+        private static void Snapshot(SQLiteConnection c, ChangeItem x, string now)
+        {
+            RequireUid(x.ItemUid);
+            if (x.OnHand < -1000000 || x.OnHand > 1000000) throw new ValidationException("Остаток из CRM вне допустимых пределов.");
+            Exec(c, @"INSERT INTO stock_snapshots(item_uid,unit,managed,known,on_hand,threshold,through_seq,received_at) VALUES(@u,@un,@m,@k,@o,@t,@s,@now)
+                      ON CONFLICT(item_uid) DO UPDATE SET unit=excluded.unit, managed=excluded.managed, known=excluded.known, on_hand=excluded.on_hand,
+                        threshold=excluded.threshold, through_seq=excluded.through_seq, received_at=excluded.received_at
+                      WHERE excluded.through_seq >= stock_snapshots.through_seq",
+                "@u", x.ItemUid, "@un", string.IsNullOrWhiteSpace(x.Unit) ? "шт" : x.Unit, "@m", x.InventoryManaged ? 1 : 0, "@k", x.StockKnown ? 1 : 0,
+                "@o", x.OnHand, "@t", x.LowStockThreshold.HasValue ? (object)x.LowStockThreshold.Value : null, "@s", x.ThroughEventSeq, "@now", now);
         }
 
         private static void Alias(SQLiteConnection c, ChangeItem x, string now)

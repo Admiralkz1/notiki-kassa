@@ -319,6 +319,7 @@
                     <Border Background="#DBEAFE" Padding="8,2" HorizontalAlignment="Left" Margin="0,2,0,0">
                       <TextBlock Text="{Binding PriceText}" FontWeight="Bold" Foreground="{StaticResource PrimaryBrush}"/>
                     </Border>
+                    <TextBlock Text="{Binding StockText}" Foreground="{Binding StockBrush}" FontSize="13" Margin="0,2,0,0" Visibility="{Binding StockVisibility}"/>
                   </StackPanel>
                 </Button>
               </DataTemplate>
@@ -401,6 +402,7 @@
                 <TextBlock Text="К оплате" FontWeight="SemiBold" VerticalAlignment="Center"/>
               </DockPanel>
               <TextBlock Style="{StaticResource Err}" Text="{Binding Error}" FontSize="13"/>
+              <TextBlock Text="{Binding StockWarning}" Foreground="DarkOrange" FontSize="13" TextWrapping="Wrap" Visibility="{Binding StockWarningVisibility}"/>
               <TextBlock Text="{Binding LastSale}" Foreground="{StaticResource SuccessBrush}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="13"/>
               <Button Style="{StaticResource DangerButton}" Content="Завершить продажу" Command="{Binding CompleteCommand}" FontSize="20" FontWeight="Bold" Padding="12,11" Margin="0,6,0,0"/>
             </StackPanel>
@@ -665,6 +667,8 @@
                       <TextBlock Text="Вернуть, шт.:" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="14"/>
                       <TextBox Width="60" Text="{Binding ReturnQty}" Margin="0" TextAlignment="Center"/>
                     </StackPanel>
+                    <CheckBox Content="Вернуть товар на склад" IsChecked="{Binding Restock}" Margin="0,4,0,0" FontSize="13" Visibility="{Binding RestockVisibility}"
+                              ToolTip="Отметьте, если товар исправен и снова пойдёт в продажу. Возврат денег сам товар на склад не возвращает."/>
                   </StackPanel>
                 </Border>
               </DataTemplate></ItemsControl.ItemTemplate>
@@ -676,6 +680,7 @@
               <TextBox Text="{Binding Reason, UpdateSourceTrigger=PropertyChanged}"/>
               <TextBlock Text="{Binding Info}" Foreground="#1B5E20" TextWrapping="Wrap"/>
               <Button Style="{StaticResource WarningButton}" Content="Оформить возврат" Command="{Binding RefundCommand}"/>
+              <CheckBox Content="При «Вернуть всё» вернуть и товары на склад" IsChecked="{Binding RestockAll}" Margin="0,6,0,0" FontSize="13"/>
               <Button Style="{StaticResource DangerButton}" Content="Вернуть всё" Command="{Binding RefundAllCommand}"/>
             </StackPanel>
           </StackPanel>

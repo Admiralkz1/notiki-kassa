@@ -12,6 +12,8 @@ namespace Notikikassa.Core.Domain
         public long SaleItemId { get; set; }
         public int Quantity { get; set; }
         public Money Amount { get; set; }
+        /// <summary>Вернуть товар этой строки на склад. По умолчанию нет: возврат денег — это не возврат товара.</summary>
+        public bool Restock { get; set; }
     }
 
     public class Refund

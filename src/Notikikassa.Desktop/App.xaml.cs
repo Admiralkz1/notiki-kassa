@@ -4,6 +4,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using Notikikassa.Core;
+using Notikikassa.Core.Abstractions;
 using Notikikassa.Core.Backup;
 using Notikikassa.Core.Security;
 using Notikikassa.Core.Services;
@@ -91,7 +92,8 @@ namespace Notikikassa.Desktop
                     Users = new UserService(users, audit, clock, shifts: shiftRepo),
                     Catalog = new CatalogService(new CategoryRepository(db), catalogRepo, audit, clock),
                     Images = new ImageStore(paths.ProductImages) { MaxBytes = settingsStore.Load().MaxImageBytes },
-                    Backup = backup, Settings = settingsStore, BackupState = new BackupState(), Paths = paths, Meta = new AppMetaRepository(db)
+                    Backup = backup, Settings = settingsStore, BackupState = new BackupState(), Paths = paths, Meta = new AppMetaRepository(db),
+                    Stock = new StockQuery(db)
                 };
                 // Повторный ввод пароля владельца для закрытия смены и изъятия на кассе, отозванной в CRM (Р18).
                 ctx.Shifts.Reauth = ctx.Auth;
@@ -214,6 +216,8 @@ namespace Notikikassa.Desktop
         public SaleService Sales; public ShiftService Shifts; public SaleQueryService SaleQuery; public RefundService Refunds; public AnalyticsService Analytics;
         public BackupService Backup; public SettingsStore Settings; public BackupState BackupState; public AppPaths Paths; public AppMetaRepository Meta;
         public SyncEngine Sync; public SyncAgent SyncAgent; public ISyncStateStore SyncState;
+        /// <summary>Остаток по данным CRM для показа рядом с товаром (только показ).</summary>
+        public IStockQuery Stock;
         /// <summary>Есть ли товары в текущем чеке (экран продажи задаёт проверку): запрос закрытия ждёт его завершения (план 7.4).</summary>
         public Func<bool> CartProbe;
         public bool CartHasItems { get { var p = CartProbe; try { return p != null && p(); } catch { return false; } } }

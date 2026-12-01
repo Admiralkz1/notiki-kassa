@@ -8,12 +8,12 @@ using Newtonsoft.Json.Linq;
 namespace Notikikassa.Data
 {
     /// <summary>
-    /// Типы событий для синхронизации с CRM (формат v1, docs/SYNC_EVENTS.md).
+    /// Типы событий для синхронизации с CRM (формат v2, docs/SYNC_EVENTS.md; события, записанные до обновления, остаются версии 1).
     /// Каждое событие создаёт ровно одну новую запись со своим uid (entity_uid).
     /// </summary>
     public static class SyncEventTypes
     {
-        public const int SchemaVersion = 1;
+        public const int SchemaVersion = 2;
         public const string ShiftOpened = "shift.opened";
         public const string ShiftClosed = "shift.closed";
         public const string CashMovementRecorded = "cash_movement.recorded";

@@ -20,5 +20,6 @@
   <ItemGroup>
     <!-- Эталонный пакет событий v1 из CRM (docs/pos-api/fixtures): контракт формата для обеих сторон. -->
     <None Include="Fixtures\events-batch-v1.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures\events-batch-v2.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

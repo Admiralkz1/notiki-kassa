@@ -84,7 +84,7 @@ namespace Notikikassa.Core.Sync
     /// <summary>Строка ленты изменений CRM (GET /changes): текущее состояние категории, позиции, сотрудника или алиаса.</summary>
     public class ChangeItem
     {
-        /// <summary>category | catalog_item | staff | catalog_alias.</summary>
+        /// <summary>category | catalog_item | staff | catalog_alias | inventory_snapshot.</summary>
         public string Type { get; set; }
         public string Uid { get; set; }
         public string Name { get; set; }
@@ -104,6 +104,15 @@ namespace Notikikassa.Core.Sync
         public bool Allowed { get; set; }
         public string LocalUid { get; set; }
         public string ItemUid { get; set; }
+        // inventory_snapshot: остаток своего филиала (без себестоимости).
+        public string Unit { get; set; }
+        public bool InventoryManaged { get; set; }
+        /// <summary>Остаток известен: учёт в филиале запущен. Иначе кассa не выдаёт придуманный ноль.</summary>
+        public bool StockKnown { get; set; }
+        public int OnHand { get; set; }
+        public int? LowStockThreshold { get; set; }
+        /// <summary>События этой кассы по этот номер уже учтены в остатке.</summary>
+        public long ThroughEventSeq { get; set; }
     }
 
     public class ChangesPage

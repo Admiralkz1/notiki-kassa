@@ -150,8 +150,8 @@ namespace Notikikassa.Data
                     foreach (var i in refund.Items)
                     {
                         if (string.IsNullOrEmpty(i.Uid)) i.Uid = Identity.NewUid();
-                        using (var cmd = Sql.Cmd(c, "INSERT INTO refund_items(uid,refund_id,sale_item_id,quantity,amount_minor) VALUES(@uid,@r,@si,@q,@a)",
-                            "@uid", i.Uid, "@r", refund.Id, "@si", i.SaleItemId, "@q", i.Quantity, "@a", i.Amount.Minor))
+                        using (var cmd = Sql.Cmd(c, "INSERT INTO refund_items(uid,refund_id,sale_item_id,quantity,amount_minor,restock) VALUES(@uid,@r,@si,@q,@a,@rs)",
+                            "@uid", i.Uid, "@r", refund.Id, "@si", i.SaleItemId, "@q", i.Quantity, "@a", i.Amount.Minor, "@rs", i.Restock ? 1 : 0))
                             cmd.ExecuteNonQuery();
                         i.RefundId = refund.Id;
                     }

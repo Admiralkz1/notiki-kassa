@@ -106,7 +106,9 @@ namespace Notikikassa.Sync
                         IsActive = (bool?)i["is_active"] ?? false, CategoryUid = (string)i["category_uid"], ItemType = (string)i["item_type"],
                         Description = (string)i["description"], Sku = (string)i["sku"], Barcode = (string)i["barcode"],
                         SalePrice = Integer(i["sale_price"]) ?? 0, PurchasePrice = Integer(i["purchase_price"]),
-                        Role = (string)i["role"], Allowed = (bool?)i["allowed"] ?? false, LocalUid = (string)i["local_uid"], ItemUid = (string)i["item_uid"]
+                        Role = (string)i["role"], Allowed = (bool?)i["allowed"] ?? false, LocalUid = (string)i["local_uid"], ItemUid = (string)i["item_uid"],
+                        Unit = (string)i["unit"], InventoryManaged = (bool?)i["inventory_managed"] ?? false, StockKnown = (bool?)i["stock_known"] ?? false,
+                        OnHand = (int?)i["on_hand"] ?? 0, LowStockThreshold = (int?)i["low_stock_threshold"], ThroughEventSeq = (long?)i["through_event_seq"] ?? 0
                     });
                 }
             return page;

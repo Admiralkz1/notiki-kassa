@@ -113,6 +113,12 @@ namespace Notikikassa.Core.Abstractions
         SaleDetails GetDetails(long saleId);
     }
 
+    public interface IStockQuery
+    {
+        /// <summary>Остаток по позициям каталога (id → остаток); позиции без снимка CRM в результат не попадают.</summary>
+        System.Collections.Generic.IDictionary<long, StockInfo> Get(System.Collections.Generic.IEnumerable<long> catalogItemIds);
+    }
+
     public interface IRefundRepository
     {
         /// <summary>Атомарно; внутри транзакции повторно проверяет лимит возврата по строкам (иначе ValidationException и откат) и пишет аудит.</summary>

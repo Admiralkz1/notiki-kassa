@@ -50,6 +50,10 @@ namespace Notikikassa.Desktop.ViewModels
             : $"{Line.Item.Quantity} шт. = {Line.Item.LineTotal}";
         public string RefundedText => Line.RefundedQuantity == 0 ? "" : $"возвращено {Line.RefundedQuantity} шт.";
         public string ReturnQty { get; set; } = "";
+        /// <summary>Вернуть товар этой строки на склад (по умолчанию нет: возврат денег — не возврат товара).</summary>
+        public bool Restock { get; set; }
+        public bool IsProduct => Line.Item.ItemTypeSnapshot == ItemType.Product;
+        public Visibility RestockVisibility => IsProduct ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public class SalesHistoryViewModel : ViewModelBase
@@ -102,6 +106,8 @@ namespace Notikikassa.Desktop.ViewModels
         public RelayCommand ResetCommand { get; }
         public RelayCommand RefundCommand { get; }
         public RelayCommand RefundAllCommand { get; }
+        /// <summary>«Вернуть всё»: вернуть и товары на склад. Решает кассир; по умолчанию нет.</summary>
+        public bool RestockAll { get; set; }
 
         public SalesHistoryViewModel(AppServices ctx, User user)
         {
@@ -168,7 +174,7 @@ namespace Notikikassa.Desktop.ViewModels
                     {
                         if (string.IsNullOrWhiteSpace(l.ReturnQty)) continue;
                         if (!int.TryParse(l.ReturnQty, out var q) || q < 0) throw new ValidationException($"«{l.Name}»: количество возврата введено неверно.");
-                        if (q > 0) lines.Add(new RefundLineRequest { SaleItemId = l.Line.Item.Id, Quantity = q });
+                        if (q > 0) lines.Add(new RefundLineRequest { SaleItemId = l.Line.Item.Id, Quantity = q, Restock = l.Restock && l.IsProduct });
                     }
                     if (lines.Count == 0) throw new ValidationException("Укажите количество к возврату хотя бы по одной позиции.");
                 }
@@ -180,7 +186,7 @@ namespace Notikikassa.Desktop.ViewModels
 
                 _busy = true;
                 var saleId = _details.Sale.Id;
-                var refund = all ? _ctx.Refunds.RefundFull(_user, saleId, Reason) : _ctx.Refunds.Refund(_user, saleId, lines, Reason);
+                var refund = all ? _ctx.Refunds.RefundFull(_user, saleId, Reason, RestockAll) : _ctx.Refunds.Refund(_user, saleId, lines, Reason);
                 Info = $"Возврат на {refund.Amount} оформлен."; Error = null; Reason = "";
                 Reload();
             }
