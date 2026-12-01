@@ -35,6 +35,8 @@ namespace Notikikassa.Desktop.ViewModels
         public string Total => S.Total.ToString();
         public string Payment => PaymentText.Of(S.PaymentMethod);
         public string Status => RefundStatusRules.Title(S.Status);
+        /// <summary>Товары чека одной строкой, не длиннее 100 знаков.</summary>
+        public string ItemsText => SaleItemsText.Limit(S.ItemsText);
     }
 
     public class RefundLineViewModel : ViewModelBase

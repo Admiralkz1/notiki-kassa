@@ -648,6 +648,7 @@
               <DataGridTextColumn Header="Сумма" Binding="{Binding Total}"/>
               <DataGridTextColumn Header="Оплата" Binding="{Binding Payment}"/>
               <DataGridTextColumn Header="Статус" Binding="{Binding Status}"/>
+              <DataGridTextColumn Header="Товары" Binding="{Binding ItemsText}" MaxWidth="420"/>
             </DataGrid.Columns>
           </DataGrid>
         </DockPanel>

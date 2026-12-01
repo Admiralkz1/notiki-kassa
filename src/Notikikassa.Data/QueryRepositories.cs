@@ -20,7 +20,8 @@ namespace Notikikassa.Data
                                (SELECT COALESCE(SUM(si.quantity),0) FROM sale_items si WHERE si.sale_id = s.id),
                                s.total_minor,
                                COALESCE((SELECT SUM(r.amount_minor) FROM refunds r WHERE r.original_sale_id = s.id), 0),
-                               s.payment_method, s.subtotal_minor, s.discount_percent_bp, s.discount_minor
+                               s.payment_method, s.subtotal_minor, s.discount_percent_bp, s.discount_minor,
+                               COALESCE((SELECT group_concat(t, ', ') FROM (SELECT si.item_name_snapshot || ' ' || si.quantity || ' шт' AS t FROM sale_items si WHERE si.sale_id = s.id ORDER BY si.id)), '')
                         FROM sales s JOIN users u ON u.id = s.cashier_id WHERE 1=1";
             var kv = new List<object>();
             if (f.Range != null)
@@ -51,7 +52,8 @@ namespace Notikikassa.Data
                         Id = r.GetInt64(0), SaleNumber = r.GetString(1), CreatedAt = Db.ParseIso(r.GetValue(2)), CashierId = r.GetInt64(3),
                         CashierName = r.GetString(4), ItemCount = r.GetInt32(5), UnitCount = r.GetInt32(6), Total = new Money(r.GetInt64(7)),
                         RefundedTotal = new Money(r.GetInt64(8)), PaymentMethod = SaleRepository.ParseMethod(r.GetString(9)),
-                        Subtotal = new Money(r.GetInt64(10)), DiscountBasisPoints = r.GetInt32(11), Discount = new Money(r.GetInt64(12))
+                        Subtotal = new Money(r.GetInt64(10)), DiscountBasisPoints = r.GetInt32(11), Discount = new Money(r.GetInt64(12)),
+                        ItemsText = r.GetString(13)
                     });
             return list;
         }
