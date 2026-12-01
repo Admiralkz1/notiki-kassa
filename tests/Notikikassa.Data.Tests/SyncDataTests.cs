@@ -294,7 +294,7 @@ namespace Notikikassa.Data.Tests
                 e.Refunds.Refund(e.Owner, sale.Id, new[] { new RefundLineRequest { SaleItemId = sale.Items[0].Id, Quantity = 1 } }, "брак");
                 e.Shifts.Close(e.Cashier, Money.FromTenge(11000));
 
-                var fixture = JObject.Parse(File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Fixtures", "events-batch-v1.json")));
+                var fixture = JObject.Parse(File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Fixtures", "events-batch-v2.json")));
                 var reference = fixture["events"].ToDictionary(x => (string)x["type"], x => JObject.Parse((string)x["payload"]));
                 var envelopeKeys = ((JObject)fixture["events"][0]).Properties().Select(p => p.Name).OrderBy(x => x).ToArray();
 
@@ -305,7 +305,7 @@ namespace Notikikassa.Data.Tests
                     var p = JObject.Parse(ev.Payload);
                     Assert.Equal(FieldNames(reference[ev.EventType]), FieldNames(p));
                     if (p["items"] != null) Assert.Equal(FieldNames((JObject)reference[ev.EventType]["items"][0]), FieldNames((JObject)p["items"][0]));
-                    Assert.Equal(1, ev.SchemaVersion);
+                    Assert.Equal(2, ev.SchemaVersion);
                 }
                 // Конверт, который собирает HTTP-клиент, — те же поля, что в эталоне.
                 Assert.Equal(new[] { "entity_uid", "event_uid", "occurred_at", "payload", "payload_sha256", "schema_version", "seq", "type", "user_uid" }, envelopeKeys);

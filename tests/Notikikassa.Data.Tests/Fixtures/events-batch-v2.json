@@ -1,0 +1,63 @@
+{
+  "database_id": "abababababababababababababababab",
+  "terminal_code": "A1",
+  "app_version": "1.1.0",
+  "schema": 10,
+  "events": [
+    {
+      "event_uid": "0b6c7b2e-6d0a-4f63-9d3e-0f2a2d1c0001",
+      "seq": 1,
+      "type": "shift.opened",
+      "schema_version": 2,
+      "entity_uid": "3333333333333333333333333333333c",
+      "user_uid": "1111111111111111111111111111111a",
+      "occurred_at": "2026-11-23T03:00:00.000Z",
+      "payload": "{\"shift_uid\":\"3333333333333333333333333333333c\",\"cashier_uid\":\"1111111111111111111111111111111a\",\"opening_amount\":100000,\"opened_at\":\"2026-11-23T03:00:00.000Z\",\"opened_via\":\"local\"}",
+      "payload_sha256": "c5468d2f1e7a1c8ff99870b301550626f334e3a1e94d32ea5a6c73044499286f"
+    },
+    {
+      "event_uid": "0b6c7b2e-6d0a-4f63-9d3e-0f2a2d1c0002",
+      "seq": 2,
+      "type": "sale.completed",
+      "schema_version": 2,
+      "entity_uid": "4444444444444444444444444444444d",
+      "user_uid": "1111111111111111111111111111111a",
+      "occurred_at": "2026-11-23T04:15:02.120Z",
+      "payload": "{\"sale_uid\":\"4444444444444444444444444444444d\",\"sale_number\":\"NC-A1-20261123-0001\",\"shift_uid\":\"3333333333333333333333333333333c\",\"cashier_uid\":\"1111111111111111111111111111111a\",\"subtotal\":1500000,\"discount_bp\":1000,\"discount\":150000,\"total\":1350000,\"payment_method\":\"cash\",\"completed_at\":\"2026-11-23T04:15:02.120Z\",\"items\":[{\"item_uid\":\"5555555555555555555555555555555e\",\"catalog_item_uid\":\"6666666666666666666666666666666f\",\"name\":\"Мышь Logitech M185\",\"type\":\"product\",\"sku\":\"M185\",\"quantity\":3,\"unit_price\":500000,\"unit_cost\":350000,\"line_total\":1350000}]}",
+      "payload_sha256": "d60e3b1b255f329950c87eb2d2ff33f3f80a872a05ae0beb8359dd4a4c81473c"
+    },
+    {
+      "event_uid": "0b6c7b2e-6d0a-4f63-9d3e-0f2a2d1c0003",
+      "seq": 3,
+      "type": "cash_movement.recorded",
+      "schema_version": 2,
+      "entity_uid": "99999999999999999999999999999992",
+      "user_uid": "2222222222222222222222222222222b",
+      "occurred_at": "2026-11-23T05:00:00.000Z",
+      "payload": "{\"movement_uid\":\"99999999999999999999999999999992\",\"shift_uid\":\"3333333333333333333333333333333c\",\"user_uid\":\"2222222222222222222222222222222b\",\"direction\":\"out\",\"amount\":20000,\"reason\":\"инкассация\"}",
+      "payload_sha256": "90cd37379525ed7643b991e591d332e0ba5dfdd3be746e7adacd41351afcd628"
+    },
+    {
+      "event_uid": "0b6c7b2e-6d0a-4f63-9d3e-0f2a2d1c0004",
+      "seq": 4,
+      "type": "refund.created",
+      "schema_version": 2,
+      "entity_uid": "77777777777777777777777777777770",
+      "user_uid": "2222222222222222222222222222222b",
+      "occurred_at": "2026-11-23T06:00:00.000Z",
+      "payload": "{\"refund_uid\":\"77777777777777777777777777777770\",\"original_sale_uid\":\"4444444444444444444444444444444d\",\"user_uid\":\"2222222222222222222222222222222b\",\"shift_uid\":\"3333333333333333333333333333333c\",\"reason\":\"брак\",\"amount\":450000,\"payment_method\":\"cash\",\"items\":[{\"item_uid\":\"88888888888888888888888888888881\",\"sale_item_uid\":\"5555555555555555555555555555555e\",\"quantity\":1,\"amount\":450000,\"restock\":false}]}",
+      "payload_sha256": "9984c02d941662b63b1084abacf0787a0c3f1fceb9798b2a942fe12f61864a2b"
+    },
+    {
+      "event_uid": "0b6c7b2e-6d0a-4f63-9d3e-0f2a2d1c0005",
+      "seq": 5,
+      "type": "shift.closed",
+      "schema_version": 2,
+      "entity_uid": "3333333333333333333333333333333c",
+      "user_uid": "1111111111111111111111111111111a",
+      "occurred_at": "2026-11-23T12:00:00.000Z",
+      "payload": "{\"shift_uid\":\"3333333333333333333333333333333c\",\"cashier_uid\":\"1111111111111111111111111111111a\",\"expected_amount\":980000,\"actual_amount\":979000,\"difference\":-1000,\"close_mode\":\"counted_local\",\"closed_by_uid\":\"1111111111111111111111111111111a\",\"closed_at\":\"2026-11-23T12:00:00.000Z\"}",
+      "payload_sha256": "24955859a7d73b82f00af9c61d833ff0ca60a440b1fd246bb46d39f560e87a01"
+    }
+  ]
+}

@@ -195,10 +195,10 @@ namespace Notikikassa.Data
                 };
             }
             var items = new JArray();
-            using (var cmd = Sql.Cmd(c, "SELECT ri.uid, si.uid, ri.quantity, ri.amount_minor FROM refund_items ri JOIN sale_items si ON si.id = ri.sale_item_id WHERE ri.refund_id=@id ORDER BY ri.id", "@id", refundId))
+            using (var cmd = Sql.Cmd(c, "SELECT ri.uid, si.uid, ri.quantity, ri.amount_minor, ri.restock FROM refund_items ri JOIN sale_items si ON si.id = ri.sale_item_id WHERE ri.refund_id=@id ORDER BY ri.id", "@id", refundId))
             using (var r = cmd.ExecuteReader())
                 while (r.Read())
-                    items.Add(new JObject { ["item_uid"] = r.GetString(0), ["sale_item_uid"] = r.GetString(1), ["quantity"] = r.GetInt64(2), ["amount"] = r.GetInt64(3) });
+                    items.Add(new JObject { ["item_uid"] = r.GetString(0), ["sale_item_uid"] = r.GetString(1), ["quantity"] = r.GetInt64(2), ["amount"] = r.GetInt64(3), ["restock"] = r.GetInt64(4) == 1 });
             payload["items"] = items;
             OutboxWriter.Enqueue(c, SyncEventTypes.RefundCreated, refundUid, userUid, Db.ParseIso(createdAt), payload);
         }
