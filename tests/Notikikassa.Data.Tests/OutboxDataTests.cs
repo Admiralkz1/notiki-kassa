@@ -91,7 +91,7 @@ namespace Notikikassa.Data.Tests
                     ev.Select(x => (string)x["event_type"]).ToArray());
                 Assert.Equal(new long[] { 1, 2, 3, 4, 5, 6 }, ev.Select(x => Convert.ToInt64(x["seq"])).ToArray());
                 Assert.All(ev, x => Assert.Equal("pending", x["status"]));
-                Assert.All(ev, x => Assert.Equal(1L, Convert.ToInt64(x["schema_version"])));
+                Assert.All(ev, x => Assert.Equal(2L, Convert.ToInt64(x["schema_version"])));
                 Assert.Equal(ev.Count, ev.Select(x => x["event_uid"]).Distinct().Count());              // свой event_uid у каждого события
                 Assert.All(ev, x => Assert.Equal(OutboxWriter.Sha256Hex((string)x["payload"]), x["payload_sha256"]));
                 Assert.Equal("6", e.Scalar("SELECT value FROM app_meta WHERE key='outbox_last_seq'"));
