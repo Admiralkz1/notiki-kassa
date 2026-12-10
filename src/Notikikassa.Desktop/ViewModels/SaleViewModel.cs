@@ -16,9 +16,10 @@ namespace Notikikassa.Desktop.ViewModels
     public class ItemCardViewModel
     {
         public CatalogItem Item { get; set; }
+        public SerializedAssignment Assignment { get; set; }
         public System.Windows.Media.ImageSource Thumb { get; set; }
-        public string Name => Item.Name;
-        public string PriceText => Item.SalePrice.ToString();
+        public string Name => Assignment == null ? Item.Name : Item.Name + " — " + (Assignment.SerialNumber ?? Assignment.InventoryCode);
+        public string PriceText => Assignment == null ? Item.SalePrice.ToString() : new Money(Assignment.SalePrice).ToString();
         public RelayCommand AddCommand { get; set; }
         /// <summary>Остаток по данным CRM (только показ); null — склад по этой позиции не ведётся или данных ещё нет.</summary>
         public StockInfo Stock { get; set; }
@@ -34,9 +35,9 @@ namespace Notikikassa.Desktop.ViewModels
         public CartLineViewModel(CartLine line, SaleViewModel owner)
         {
             _line = line; _owner = owner;
-            PlusCommand = new RelayCommand(() => _owner.ChangeQuantity(_line.CatalogItemId, _line.Quantity + 1));
-            MinusCommand = new RelayCommand(() => _owner.ChangeQuantity(_line.CatalogItemId, _line.Quantity - 1), () => _line.Quantity > 1);
-            RemoveCommand = new RelayCommand(() => _owner.RemoveLine(_line.CatalogItemId));
+            PlusCommand = new RelayCommand(() => _owner.ChangeQuantity(_line, _line.Quantity + 1), () => _line.Assignment == null);
+            MinusCommand = new RelayCommand(() => _owner.ChangeQuantity(_line, _line.Quantity - 1), () => _line.Assignment == null && _line.Quantity > 1);
+            RemoveCommand = new RelayCommand(() => _owner.RemoveLine(_line));
         }
         public string Name => _line.Name;
         public string UnitText => _line.UnitPrice.ToString();
@@ -44,7 +45,7 @@ namespace Notikikassa.Desktop.ViewModels
         public string Quantity
         {
             get => _line.Quantity.ToString();
-            set { if (int.TryParse(value, out var q)) _owner.ChangeQuantity(_line.CatalogItemId, q); else _owner.Refresh(); }
+            set { if (int.TryParse(value, out var q)) _owner.ChangeQuantity(_line, q); else _owner.Refresh(); }
         }
         public RelayCommand PlusCommand { get; }
         public RelayCommand MinusCommand { get; }
@@ -138,14 +139,62 @@ namespace Notikikassa.Desktop.ViewModels
         private void ReloadCards()
         {
             Cards.Clear();
-            var found = _ctx.Catalog.Search(_user, _search, _filter?.Id, includeInactive: false).ToList();
-            var stock = SafeStock(found.Select(x => x.Id));
-            foreach (var i in found)
+            var found = _ctx.Catalog.Search(_user, "", _filter?.Id, includeInactive: false).ToList();
+            var assignments = _ctx.SerializedAssignments?.ListActive() ?? new System.Collections.Generic.List<SerializedAssignment>();
+            var query = (_search ?? "").Trim();
+
+            foreach (var item in found)
             {
-                var item = i;
+                var catalogMatch = query.Length == 0
+                    || Contains(item.Name, query) || Contains(item.Sku, query) || Contains(item.Barcode, query);
+
+                if (item.TrackingMode == "serialized")
+                {
+                    foreach (var assignment in assignments.Where(a => a.CatalogItemUid == item.Uid))
+                    {
+                        var instanceMatch = catalogMatch || query.Length == 0
+                            || Contains(assignment.SerialNumber, query) || Contains(assignment.InventoryCode, query);
+                        if (!instanceMatch) continue;
+                        Cards.Add(new ItemCardViewModel
+                        {
+                            Item = item,
+                            Assignment = assignment,
+                            Thumb = _ctx.Images.LoadThumb(item.ImagePath),
+                            AddCommand = new RelayCommand(() => AddSerialized(item, assignment))
+                        });
+                    }
+                    continue;
+                }
+
+                if (!catalogMatch) continue;
+                var stock = SafeStock(new[] { item.Id });
                 stock.TryGetValue(item.Id, out var info);
-                Cards.Add(new ItemCardViewModel { Item = item, Thumb = _ctx.Images.LoadThumb(item.ImagePath), Stock = info, AddCommand = new RelayCommand(() => Add(item)) });
+                Cards.Add(new ItemCardViewModel
+                {
+                    Item = item,
+                    Thumb = _ctx.Images.LoadThumb(item.ImagePath),
+                    Stock = info,
+                    AddCommand = new RelayCommand(() => Add(item))
+                });
             }
+        }
+
+        private static bool Contains(string value, string query)
+        {
+            return !string.IsNullOrEmpty(value) && value.IndexOf(query, System.StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private void AddSerialized(CatalogItem item, SerializedAssignment assignment)
+        {
+            try
+            {
+                var current = _ctx.SerializedAssignments?.GetActive(assignment.AssignmentUid);
+                if (current == null) throw new ValidationException("Этот экземпляр уже использован или назначение отозвано. Синхронизируйте кассу.");
+                _cart.AddSerialized(item, current);
+                Error = null;
+            }
+            catch (ValidationException ex) { Error = ex.Message; }
+            Refresh();
         }
 
         // Остаток нужен только для показа: ошибка чтения остатка никогда не мешает продавать.
@@ -161,20 +210,20 @@ namespace Notikikassa.Desktop.ViewModels
             Refresh();
         }
 
-        public void ChangeQuantity(long id, int qty)
+        public void ChangeQuantity(CartLine line, int qty)
         {
-            try { _cart.SetQuantity(id, qty); Error = null; } catch (ValidationException ex) { Error = ex.Message; }
+            try { _cart.SetQuantity(line, qty); Error = null; } catch (ValidationException ex) { Error = ex.Message; }
             Refresh();
         }
 
-        public void RemoveLine(long id) { _cart.Remove(id); Refresh(); }
+        public void RemoveLine(CartLine line) { _cart.Remove(line); Refresh(); }
 
         public void Refresh()
         {
             Lines.Clear();
             foreach (var l in _cart.Lines) Lines.Add(new CartLineViewModel(l, this));
-            var stock = SafeStock(_cart.Lines.Select(l => l.CatalogItemId));
-            StockWarning = string.Join("\n", _cart.Lines.Where(l => stock.TryGetValue(l.CatalogItemId, out var s) && s.Show && l.Quantity > s.OnHand)
+            var stock = SafeStock(_cart.Lines.Where(l => l.Assignment == null).Select(l => l.CatalogItemId));
+            StockWarning = string.Join("\n", _cart.Lines.Where(l => l.Assignment == null && stock.TryGetValue(l.CatalogItemId, out var s) && s.Show && l.Quantity > s.OnHand)
                 .Select(l => $"«{l.Name}»: по данным кассы осталось {stock[l.CatalogItemId].OnHand} {stock[l.CatalogItemId].Unit}. Продажа возможна."));
             NotifyTotals();
         }
