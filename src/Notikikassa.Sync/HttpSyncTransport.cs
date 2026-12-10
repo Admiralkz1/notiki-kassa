@@ -118,11 +118,14 @@ namespace Notikikassa.Sync
         public IList<SerializedAssignment> GetSerializedAssignments(SyncCredentials c)
         {
             var json = Send(HttpMethod.Get, c.BaseUrl, "/api/pos/v1/serialized-assignments", c.Token, null);
+            var assignments = json["assignments"] as JArray;
+            if (assignments == null)
+                throw new SyncTransportException(SyncFailureKind.Transient, "CRM вернула некорректный список серийных назначений; локальные назначения не изменены.");
             var result = new List<SerializedAssignment>();
-            if (json["assignments"] is JArray assignments)
-                foreach (var token in assignments)
-                {
-                    if (!(token is JObject a)) continue;
+            foreach (var token in assignments)
+            {
+                    if (!(token is JObject a))
+                        throw new SyncTransportException(SyncFailureKind.Transient, "CRM вернула некорректную запись серийного назначения; локальные назначения не изменены.");
                     result.Add(new SerializedAssignment
                     {
                         AssignmentUid = (string)a["assignment_uid"],
@@ -136,7 +139,7 @@ namespace Notikikassa.Sync
                         Sku = (string)a["sku"],
                         SalePrice = Integer(a["sale_price"]) ?? 0
                     });
-                }
+            }
             return result;
         }
 
