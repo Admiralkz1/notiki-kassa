@@ -16,7 +16,7 @@ namespace Notikikassa.Sync
     /// TLS 1.2 включается явно (на Windows 8.1 .NET 4.8 сам его не предлагает). Ответы CRM переводятся в
     /// SyncTransportException: подтверждённый отзыв — Revoked, всё сетевое и 5xx — Transient.
     /// </summary>
-    public class HttpSyncTransport : ISyncTransport, IDisposable
+    public class HttpSyncTransport : ISyncTransport, ISerializedAssignmentTransport, IDisposable
     {
         private readonly HttpClient _http;
 
@@ -112,6 +112,31 @@ namespace Notikikassa.Sync
                     });
                 }
             return page;
+        }
+
+        public IList<SerializedAssignment> GetSerializedAssignments(SyncCredentials c)
+        {
+            var json = Send(HttpMethod.Get, c.BaseUrl, "/api/pos/v1/serialized-assignments", c.Token, null);
+            var result = new List<SerializedAssignment>();
+            if (json["assignments"] is JArray assignments)
+                foreach (var token in assignments)
+                {
+                    if (!(token is JObject a)) continue;
+                    result.Add(new SerializedAssignment
+                    {
+                        AssignmentUid = (string)a["assignment_uid"],
+                        Generation = (int?)a["generation"] ?? 0,
+                        Capability = (string)a["capability"],
+                        InstanceUid = (string)a["instance_uid"],
+                        InventoryCode = (string)a["inventory_code"],
+                        SerialNumber = (string)a["serial_number"],
+                        CatalogItemUid = (string)a["catalog_item_uid"],
+                        Name = (string)a["name"],
+                        Sku = (string)a["sku"],
+                        SalePrice = Integer(a["sale_price"]) ?? 0
+                    });
+                }
+            return result;
         }
 
         public CommandsPage GetCommands(SyncCredentials c)
