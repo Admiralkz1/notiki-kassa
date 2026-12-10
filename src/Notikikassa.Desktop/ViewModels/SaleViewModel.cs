@@ -39,7 +39,7 @@ namespace Notikikassa.Desktop.ViewModels
             MinusCommand = new RelayCommand(() => _owner.ChangeQuantity(_line, _line.Quantity - 1), () => _line.Assignment == null && _line.Quantity > 1);
             RemoveCommand = new RelayCommand(() => _owner.RemoveLine(_line));
         }
-        public string Name => _line.Name;
+        public string Name => _line.Assignment == null ? _line.Name : _line.Name + " — " + (_line.Assignment.SerialNumber ?? _line.Assignment.InventoryCode);
         public string UnitText => _line.UnitPrice.ToString();
         public string TotalText => _line.LineTotal.ToString();
         public string Quantity
