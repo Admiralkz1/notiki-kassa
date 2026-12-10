@@ -240,7 +240,7 @@ namespace Notikikassa.Data
                         {
                             ["uid"] = r.GetString(0), ["category_uid"] = r.GetString(1), ["type"] = r.GetString(2), ["name"] = r.GetString(3),
                             ["description"] = Tok(r, 4), ["sku"] = Tok(r, 5), ["barcode"] = Tok(r, 6), ["sale_price"] = r.GetInt64(7),
-                            ["purchase_price"] = r.IsDBNull(8) ? JValue.CreateNull() : (JToken)r.GetInt64(8), ["is_active"] = r.GetInt64(9) == 1
+                            ["purchase_price"] = JValue.CreateNull(), ["is_active"] = r.GetInt64(9) == 1
                         });
             }
             return new JObject { ["database_id"] = databaseId, ["categories"] = categories, ["items"] = items }.ToString(Newtonsoft.Json.Formatting.None);

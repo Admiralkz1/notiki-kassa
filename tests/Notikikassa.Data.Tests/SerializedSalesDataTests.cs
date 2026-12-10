@@ -103,7 +103,7 @@ namespace Notikikassa.Data.Tests
                 Assert.Equal(assignment.InstanceUid, (string)line["instance_uid"]);
                 Assert.Equal(assignment.SerialNumber, (string)line["serial_number"]);
                 Assert.Equal(assignment.AssignmentUid, (string)line["assignment_uid"]);
-                Assert.Equal("64", ((string)line["capability_proof"]).Length.ToString());
+                Assert.Equal(64, ((string)line["capability_proof"]).Length);
                 Assert.Equal(JTokenType.Null, line["unit_cost"].Type);
                 Assert.DoesNotContain(assignment.Capability, eventJson);
                 Assert.Equal(1L, Scalar(temp.Db, "SELECT COUNT(*) FROM sales"));
@@ -141,7 +141,7 @@ namespace Notikikassa.Data.Tests
                 });
 
                 Assert.Null(item.PurchasePrice);
-                Assert.Null(Scalar(temp.Db, "SELECT purchase_price_minor FROM catalog_items WHERE id=@id", "@id", item.Id));
+                Assert.True(Scalar(temp.Db, "SELECT purchase_price_minor FROM catalog_items WHERE id=@id", "@id", item.Id) is DBNull);
                 var exported = JObject.Parse(new ImportSource(temp.Db).CatalogImportJson("database-id"));
                 Assert.Equal(JTokenType.Null, exported["items"][0]["purchase_price"].Type);
             }
