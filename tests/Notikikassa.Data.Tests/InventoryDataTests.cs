@@ -98,7 +98,7 @@ namespace Notikikassa.Data.Tests
         }
 
         [Fact]
-        public void The_refund_event_carries_the_restock_flag_in_protocol_v2_and_older_events_keep_their_version()
+        public void The_refund_event_carries_the_restock_flag_in_protocol_v3()
         {
             using (var w = new World())
             {
@@ -106,7 +106,7 @@ namespace Notikikassa.Data.Tests
                 w.Refunds.Refund(w.Owner, sale.Id, new[] { new RefundLineRequest { SaleItemId = sale.Items[0].Id, Quantity = 1, Restock = true } }, "исправен");
 
                 var events = w.Outbox.TakeDue(DateTime.UtcNow.AddDays(1), 100);
-                Assert.All(events, e => Assert.Equal(2, e.SchemaVersion));
+                Assert.All(events, e => Assert.Equal(3, e.SchemaVersion));
                 var refund = JObject.Parse(events.First(e => e.EventType == "refund.created").Payload);
                 Assert.True((bool)refund["items"][0]["restock"]);
             }

@@ -305,7 +305,7 @@ namespace Notikikassa.Data.Tests
                     var p = JObject.Parse(ev.Payload);
                     Assert.Equal(FieldNames(reference[ev.EventType]), FieldNames(p));
                     if (p["items"] != null) Assert.Equal(FieldNames((JObject)reference[ev.EventType]["items"][0]), FieldNames((JObject)p["items"][0]));
-                    Assert.Equal(2, ev.SchemaVersion);
+                    Assert.Equal(3, ev.SchemaVersion);
                 }
                 // Конверт, который собирает HTTP-клиент, — те же поля, что в эталоне.
                 Assert.Equal(new[] { "entity_uid", "event_uid", "occurred_at", "payload", "payload_sha256", "schema_version", "seq", "type", "user_uid" }, envelopeKeys);
