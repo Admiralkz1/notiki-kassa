@@ -44,10 +44,26 @@ namespace Notikikassa.Data
                     foreach (var i in sale.Items)
                     {
                         if (string.IsNullOrEmpty(i.Uid)) i.Uid = Identity.NewUid();
-                        using (var cmd = Sql.Cmd(c, "INSERT INTO sale_items(uid,sale_id,catalog_item_id,item_name_snapshot,item_type_snapshot,sku_snapshot,quantity,unit_price_minor,unit_cost_minor,line_total_minor) VALUES(@uid,@s,@ci,@n,@ty,@sku,@q,@p,@co,@lt)",
+                        using (var cmd = Sql.Cmd(c, @"INSERT INTO sale_items(uid,sale_id,catalog_item_id,item_name_snapshot,item_type_snapshot,sku_snapshot,quantity,unit_price_minor,unit_cost_minor,line_total_minor,
+                                instance_uid,inventory_code,serial_number,assignment_uid,assignment_generation,capability_proof)
+                                VALUES(@uid,@s,@ci,@n,@ty,@sku,@q,@p,@co,@lt,@instance,@code,@serial,@assignment,@generation,@proof)",
                             "@uid", i.Uid, "@s", sale.Id, "@ci", i.CatalogItemId, "@n", i.ItemNameSnapshot, "@ty", i.ItemTypeSnapshot == ItemType.Service ? "service" : "product",
-                            "@sku", i.SkuSnapshot, "@q", i.Quantity, "@p", i.UnitPrice.Minor, "@co", i.UnitCost.HasValue ? (object)i.UnitCost.Value.Minor : null, "@lt", i.LineTotal.Minor))
+                            "@sku", i.SkuSnapshot, "@q", i.Quantity, "@p", i.UnitPrice.Minor, "@co", i.UnitCost.HasValue ? (object)i.UnitCost.Value.Minor : null,
+                            "@lt", i.LineTotal.Minor, "@instance", i.InstanceUid, "@code", i.InventoryCode, "@serial", i.SerialNumber,
+                            "@assignment", i.AssignmentUid, "@generation", i.AssignmentGeneration, "@proof", i.CapabilityProof))
                             cmd.ExecuteNonQuery();
+
+                        if (i.AssignmentUid != null)
+                        {
+                            using (var consume = Sql.Cmd(c, @"UPDATE serialized_assignments
+                                    SET status='consumed', consumed_sale_uid=@sale, updated_at=@now
+                                    WHERE assignment_uid=@assignment AND generation=@generation AND status='active'",
+                                "@sale", sale.Uid, "@now", Db.Iso(DateTime.UtcNow), "@assignment", i.AssignmentUid, "@generation", i.AssignmentGeneration.Value))
+                            {
+                                if (consume.ExecuteNonQuery() != 1)
+                                    throw new ValidationException("Серийный экземпляр уже использован или назначение отозвано. Чек не сохранён.");
+                            }
+                        }
                         i.Id = Sql.LastId(c);
                         i.SaleId = sale.Id;
                     }
