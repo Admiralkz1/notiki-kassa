@@ -62,7 +62,7 @@ namespace Notikikassa.Core.Tests
 
         private class FakeBackfill : IHistoryBackfill { public int Runs; public int Run() { Runs++; return 7; } }
 
-        private class FakeTransport : ISyncTransport
+        private class FakeTransport : ISyncTransport, ISerializedAssignmentTransport
         {
             public Func<IList<OutboxEvent>, EventsResult> OnEvents;
             public SyncTransportException HeartbeatFails, EventsFail;
@@ -73,6 +73,8 @@ namespace Notikikassa.Core.Tests
             public SyncTransportException ImportFails;
             public List<ChangesPage> Pages = new List<ChangesPage>();
             public List<long> ChangeCursors = new List<long>();
+            public IList<SerializedAssignment> ActiveAssignments = new List<SerializedAssignment>();
+            public IList<SerializedAssignment> GetSerializedAssignments(SyncCredentials c) => ActiveAssignments;
             public void SendCatalogImport(SyncCredentials c, string body) { if (ImportFails != null) throw ImportFails; Imports.Add("catalog:" + body); }
             public void SendStaffImport(SyncCredentials c, string body) { if (ImportFails != null) throw ImportFails; Imports.Add("staff:" + body); }
             public CommandsPage Commands = new CommandsPage { ServerTimeUtc = new DateTime(2026, 11, 26, 10, 0, 1, DateTimeKind.Utc) };
@@ -140,6 +142,14 @@ namespace Notikikassa.Core.Tests
             public List<ChangeItem> Applied = new List<ChangeItem>();
             public Exception Fails;
             public void ApplyPage(IList<ChangeItem> items, long next) { if (Fails != null) throw Fails; Applied.AddRange(items); Cursor = next; }
+        }
+
+        private class FakeSerializedAssignments : ISerializedAssignmentStore
+        {
+            public IList<SerializedAssignment> Applied = new List<SerializedAssignment>();
+            public IList<SerializedAssignment> ListActive() => Applied;
+            public SerializedAssignment GetActive(string uid) => Applied.FirstOrDefault(x => x.AssignmentUid == uid);
+            public void ApplyServerAssignments(IList<SerializedAssignment> assignments) => Applied = assignments.ToList();
         }
 
         private class FakeImports : IImportSource
@@ -443,6 +453,32 @@ namespace Notikikassa.Core.Tests
             var p = new ChangesPage { NextCursor = next, HasMore = more };
             p.Items.AddRange(items);
             return p;
+        }
+
+        [Fact]
+        public void Each_sync_cycle_refreshes_only_the_serialized_assignments_returned_by_crm()
+        {
+            Register();
+            _transport.ActiveAssignments.Add(new SerializedAssignment
+            {
+                AssignmentUid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                Generation = 2,
+                InstanceUid = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                CatalogItemUid = "cccccccccccccccccccccccccccccccc",
+                InventoryCode = "INV-01",
+                SalePrice = 500000,
+                Capability = "opaque-secret"
+            });
+            var store = new FakeSerializedAssignments();
+            var engine = new SyncEngine(_outbox, _state, _keys, _transport, _clock, _audit, _backfill, "1.1.0", 11, () => 0.5,
+                changes: _changes, imports: new FakeImports(), serializedAssignments: store);
+
+            var result = engine.RunOnce();
+
+            Assert.Equal(SyncRunOutcome.Ok, result.Outcome);
+            var assignment = Assert.Single(store.Applied);
+            Assert.Equal("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", assignment.AssignmentUid);
+            Assert.Equal("opaque-secret", assignment.Capability);
         }
 
         [Fact]
