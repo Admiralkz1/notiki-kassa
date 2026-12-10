@@ -121,7 +121,7 @@ namespace Notikikassa.Data.Tests
         }
 
         [Fact]
-        public void Kassa_catalog_persistence_does_not_retain_purchase_cost()
+        public void CRM_change_feed_does_not_overwrite_local_purchase_cost()
         {
             using (var temp = new TempDb())
             {
@@ -141,10 +141,19 @@ namespace Notikikassa.Data.Tests
                     PurchasePrice = Money.FromTenge(3500)
                 });
 
-                Assert.Null(item.PurchasePrice);
-                Assert.True(Scalar(temp.Db, "SELECT purchase_price_minor FROM catalog_items WHERE id=@id", "@id", item.Id) is DBNull);
-                var exported = JObject.Parse(new ImportSource(temp.Db).CatalogImportJson("database-id"));
-                Assert.Equal(JTokenType.Null, exported["items"][0]["purchase_price"].Type);
+                var feed = new ChangeFeedStore(temp.Db);
+                feed.ApplyPage(new List<ChangeItem>
+                {
+                    new ChangeItem
+                    {
+                        Type = "catalog_item", Uid = item.Uid, CategoryUid = category.Uid,
+                        ItemType = "product", Name = "Мышь обновлённая", SalePrice = 550000,
+                        PurchasePrice = null, TrackingMode = "quantity", IsActive = true
+                    }
+                }, 1);
+
+                Assert.Equal(350000L, Scalar(temp.Db, "SELECT purchase_price_minor FROM catalog_items WHERE id=@id", "@id", item.Id));
+                Assert.Equal(550000L, Scalar(temp.Db, "SELECT sale_price_minor FROM catalog_items WHERE id=@id", "@id", item.Id));
             }
         }
 

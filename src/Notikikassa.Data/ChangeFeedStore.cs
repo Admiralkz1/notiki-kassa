@@ -127,7 +127,7 @@ namespace Notikikassa.Data
             else
                 // Фото (image_path) — локальное и не трогается.
                 Exec(c, @"UPDATE catalog_items SET type=@t,category_id=@cat,name=@n,description=@d,sku=@sku,barcode=@bc,sale_price_minor=@sp,
-                          purchase_price_minor=@pp,tracking_mode=@track,is_active=@a,updated_at=@now,managed_by_crm=1 WHERE uid=@u", p);
+                          tracking_mode=@track,is_active=@a,updated_at=@now,managed_by_crm=1 WHERE uid=@u", p);
         }
 
         /// <summary>
