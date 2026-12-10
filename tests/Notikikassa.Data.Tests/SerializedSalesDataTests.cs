@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text;
 using Newtonsoft.Json.Linq;
 using Notikikassa.Core;
 using Notikikassa.Core.Abstractions;
@@ -8,6 +10,7 @@ using Notikikassa.Core.Domain;
 using Notikikassa.Core.Security;
 using Notikikassa.Core.Services;
 using Notikikassa.Core.Sync;
+using Notikikassa.Sync;
 using Xunit;
 
 namespace Notikikassa.Data.Tests
@@ -154,6 +157,24 @@ namespace Notikikassa.Data.Tests
 
                 Assert.Equal(350000L, Scalar(temp.Db, "SELECT purchase_price_minor FROM catalog_items WHERE id=@id", "@id", item.Id));
                 Assert.Equal(550000L, Scalar(temp.Db, "SELECT sale_price_minor FROM catalog_items WHERE id=@id", "@id", item.Id));
+            }
+        }
+
+        [Fact]
+        public void Serialized_assignment_capability_is_protected_by_machine_dpapi_at_rest()
+        {
+            using (var temp = new TempDb())
+            {
+                var file = Path.Combine(temp.T.Dir, "serialized-assignments.dpapi");
+                const string uid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+                const string capability = "unique-capability-secret-value";
+                var store = new DpapiSerializedAssignmentSecretStore(file);
+
+                store.Save(new Dictionary<string, string> { [uid] = capability });
+
+                Assert.True(File.Exists(file));
+                Assert.DoesNotContain(capability, Encoding.UTF8.GetString(File.ReadAllBytes(file)));
+                Assert.Equal(capability, store.Load()[uid]);
             }
         }
 
