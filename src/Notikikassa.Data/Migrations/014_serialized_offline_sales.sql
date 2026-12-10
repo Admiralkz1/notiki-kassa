@@ -2,6 +2,9 @@
 ALTER TABLE catalog_items ADD COLUMN tracking_mode TEXT NOT NULL DEFAULT 'quantity'
   CHECK (tracking_mode IN ('quantity','serialized'));
 
+-- Purchase cost is owned by CRM and must not be present in a local cashier database.
+UPDATE catalog_items SET purchase_price_minor = NULL;
+
 CREATE TABLE serialized_assignments (
   assignment_uid TEXT NOT NULL PRIMARY KEY,
   generation INTEGER NOT NULL CHECK (generation > 0),

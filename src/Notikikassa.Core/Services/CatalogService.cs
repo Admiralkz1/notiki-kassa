@@ -65,6 +65,8 @@ namespace Notikikassa.Core.Services
             Permissions.Require(actor, Permission.ManageCatalog);
             RequireLocalEditing();
             Validate(item);
+            // Kassa is not a purchase-cost repository. The owner sets and views cost in CRM.
+            item.PurchasePrice = null;
             var cat = _categories.GetById(item.CategoryId);
             if (cat == null) throw new ValidationException("Выберите категорию.");
             var now = _clock.UtcNow;

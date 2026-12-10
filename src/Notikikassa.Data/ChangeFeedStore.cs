@@ -114,12 +114,12 @@ namespace Notikikassa.Data
             var name = (x.Name ?? "").Trim();
             if (name.Length == 0) throw new ValidationException("Позиция из CRM без названия.");
             if (x.SalePrice <= 0) throw new ValidationException("Цена позиции из CRM должна быть больше нуля.");
-            if (x.PurchasePrice.HasValue && x.PurchasePrice.Value < 0) throw new ValidationException("Закупочная цена из CRM отрицательная.");
+            // CRM never sends purchase cost to a POS terminal; defensively ignore any legacy value.
             var type = x.ItemType == "service" ? "service" : x.ItemType == "product" ? "product" : throw new ValidationException("Неизвестный тип позиции из CRM.");
             var p = new object[]
             {
                 "@t", type, "@cat", categoryId, "@n", name, "@d", Nz(x.Description), "@sku", Nz(x.Sku), "@bc", Nz(x.Barcode),
-                "@sp", x.SalePrice, "@pp", x.PurchasePrice.HasValue ? (object)x.PurchasePrice.Value : null, "@track", x.TrackingMode == "serialized" ? "serialized" : "quantity", "@a", x.IsActive ? 1 : 0, "@now", now, "@u", x.Uid
+                "@sp", x.SalePrice, "@pp", null, "@track", x.TrackingMode == "serialized" ? "serialized" : "quantity", "@a", x.IsActive ? 1 : 0, "@now", now, "@u", x.Uid
             };
             if (Id(c, "catalog_items", x.Uid) == null)
                 Exec(c, @"INSERT INTO catalog_items(uid,type,category_id,name,description,sku,barcode,sale_price_minor,purchase_price_minor,tracking_mode,is_active,created_at,updated_at,managed_by_crm)
