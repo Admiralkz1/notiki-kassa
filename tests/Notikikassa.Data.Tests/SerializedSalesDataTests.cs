@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Newtonsoft.Json.Linq;
 using Notikikassa.Core;
+using Notikikassa.Core.Abstractions;
 using Notikikassa.Core.Domain;
 using Notikikassa.Core.Security;
 using Notikikassa.Core.Services;
