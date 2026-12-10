@@ -13,7 +13,7 @@ namespace Notikikassa.Data
     /// </summary>
     public static class SyncEventTypes
     {
-        public const int SchemaVersion = 2;
+        public const int SchemaVersion = 3;
         public const string ShiftOpened = "shift.opened";
         public const string ShiftClosed = "shift.closed";
         public const string CashMovementRecorded = "cash_movement.recorded";

@@ -153,11 +153,14 @@ namespace Notikikassa.Data
                 };
             }
             var items = new JArray();
-            using (var cmd = Sql.Cmd(c, @"SELECT si.uid, ci.uid, si.item_name_snapshot, si.item_type_snapshot, si.sku_snapshot, si.quantity, si.unit_price_minor, si.unit_cost_minor, si.line_total_minor
-                                         FROM sale_items si JOIN catalog_items ci ON ci.id = si.catalog_item_id WHERE si.sale_id=@id ORDER BY si.id", "@id", saleId))
+            using (var cmd = Sql.Cmd(c, @"SELECT si.uid, ci.uid, si.item_name_snapshot, si.item_type_snapshot, si.sku_snapshot, si.quantity,
+                    si.unit_price_minor, si.unit_cost_minor, si.line_total_minor, si.instance_uid, si.inventory_code, si.serial_number,
+                    si.assignment_uid, si.assignment_generation, si.capability_proof
+                    FROM sale_items si JOIN catalog_items ci ON ci.id = si.catalog_item_id WHERE si.sale_id=@id ORDER BY si.id", "@id", saleId))
             using (var r = cmd.ExecuteReader())
                 while (r.Read())
-                    items.Add(new JObject
+                {
+                    var line = new JObject
                     {
                         ["item_uid"] = r.GetString(0),
                         ["catalog_item_uid"] = r.GetString(1),
@@ -166,9 +169,20 @@ namespace Notikikassa.Data
                         ["sku"] = r.IsDBNull(4) ? JValue.CreateNull() : (JToken)r.GetString(4),
                         ["quantity"] = r.GetInt64(5),
                         ["unit_price"] = r.GetInt64(6),
-                        ["unit_cost"] = r.IsDBNull(7) ? JValue.CreateNull() : (JToken)r.GetInt64(7),
+                        ["unit_cost"] = r.IsDBNull(7) || !r.IsDBNull(9) ? JValue.CreateNull() : (JToken)r.GetInt64(7),
                         ["line_total"] = r.GetInt64(8)
-                    });
+                    };
+                    if (!r.IsDBNull(9))
+                    {
+                        line["instance_uid"] = r.GetString(9);
+                        line["inventory_code"] = r.GetString(10);
+                        line["serial_number"] = r.IsDBNull(11) ? JValue.CreateNull() : (JToken)r.GetString(11);
+                        line["assignment_uid"] = r.GetString(12);
+                        line["assignment_generation"] = r.GetInt32(13);
+                        line["capability_proof"] = r.GetString(14);
+                    }
+                    items.Add(line);
+                }
             payload["items"] = items;
             OutboxWriter.Enqueue(c, SyncEventTypes.SaleCompleted, saleUid, cashierUid, Db.ParseIso(completedAt), payload);
         }
