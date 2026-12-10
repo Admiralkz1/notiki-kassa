@@ -98,7 +98,7 @@ namespace Notikikassa.Core.Services
         private static CatalogItem Redact(CatalogItem i) => new CatalogItem
         {
             Id = i.Id, Uid = i.Uid, Type = i.Type, CategoryId = i.CategoryId, Name = i.Name, Description = i.Description,
-            Sku = i.Sku, Barcode = i.Barcode, SalePrice = i.SalePrice, PurchasePrice = null,
+            Sku = i.Sku, Barcode = i.Barcode, SalePrice = i.SalePrice, PurchasePrice = null, TrackingMode = i.TrackingMode,
             ImagePath = i.ImagePath, IsActive = i.IsActive, CreatedAt = i.CreatedAt, UpdatedAt = i.UpdatedAt
         };
     }

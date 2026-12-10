@@ -10,6 +10,7 @@ namespace Notikikassa.Core.Services
         public string Name { get; set; }
         public Money UnitPrice { get; set; }
         public int Quantity { get; set; }
+        public SerializedAssignment Assignment { get; set; }
         public Money LineTotal => UnitPrice * Quantity;
     }
 
@@ -44,6 +45,7 @@ namespace Notikikassa.Core.Services
         public void Add(CatalogItem item)
         {
             if (item == null || !item.IsActive) throw new ValidationException("Неактивную позицию нельзя добавить в продажу.");
+            if (item.TrackingMode == "serialized") throw new ValidationException("Серийный товар можно добавить только через назначенный кассе экземпляр.");
             var line = _lines.FirstOrDefault(l => l.CatalogItemId == item.Id);
             if (line == null)
                 _lines.Add(new CartLine { CatalogItemId = item.Id, Name = item.Name, UnitPrice = item.SalePrice, Quantity = 1 });
@@ -51,9 +53,39 @@ namespace Notikikassa.Core.Services
                 SetQuantity(item.Id, line.Quantity + 1);
         }
 
+        public void AddSerialized(CatalogItem item, SerializedAssignment assignment)
+        {
+            if (item == null || !item.IsActive || item.TrackingMode != "serialized")
+                throw new ValidationException("Позиция не является активным серийным товаром.");
+            if (assignment == null || assignment.CatalogItemUid != item.Uid || assignment.SalePrice <= 0)
+                throw new ValidationException("Экземпляр не назначен этой кассе.");
+            if (_lines.Any(l => l.Assignment != null && l.Assignment.AssignmentUid == assignment.AssignmentUid))
+                throw new ValidationException("Этот серийный экземпляр уже добавлен в чек.");
+            _lines.Add(new CartLine
+            {
+                CatalogItemId = item.Id, Name = item.Name, UnitPrice = new Money(assignment.SalePrice),
+                Quantity = 1, Assignment = assignment
+            });
+        }
+
+        public void SetQuantity(CartLine line, int quantity)
+        {
+            if (line == null || !_lines.Contains(line)) return;
+            if (line.Assignment != null && quantity != 1)
+                throw new ValidationException("Количество серийного экземпляра всегда равно одной штуке.");
+            if (quantity <= 0) throw new ValidationException("Количество должно быть больше нуля.");
+            if (quantity > MaxQuantity) throw new ValidationException("Слишком большое количество.");
+            line.Quantity = quantity;
+        }
+
+        public void Remove(CartLine line)
+        {
+            if (line != null) _lines.Remove(line);
+        }
+
         public void SetQuantity(long catalogItemId, int quantity)
         {
-            var line = _lines.FirstOrDefault(l => l.CatalogItemId == catalogItemId);
+            var line = _lines.FirstOrDefault(l => l.CatalogItemId == catalogItemId && l.Assignment == null);
             if (line == null) return;
             if (quantity <= 0) throw new ValidationException("Количество должно быть больше нуля.");
             if (quantity > MaxQuantity) throw new ValidationException("Слишком большое количество.");
