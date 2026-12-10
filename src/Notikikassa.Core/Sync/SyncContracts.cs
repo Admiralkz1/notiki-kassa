@@ -98,6 +98,8 @@ namespace Notikikassa.Core.Sync
         public string Barcode { get; set; }
         public long SalePrice { get; set; }
         public long? PurchasePrice { get; set; }
+        /// <summary>quantity | serialized; serial items require an exclusive terminal assignment.</summary>
+        public string TrackingMode { get; set; }
         /// <summary>owner | cashier.</summary>
         public string Role { get; set; }
         /// <summary>Сотрудник активен и допущен к этой кассе.</summary>

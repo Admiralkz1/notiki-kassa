@@ -20,6 +20,7 @@ namespace Notikikassa.Core.Domain
         public Money? PurchasePrice { get; set; }
         public string ImagePath { get; set; }
         public bool IsActive { get; set; } = true;
+        public string TrackingMode { get; set; } = "quantity";
         public DateTime CreatedAt { get; set; }
         public DateTime UpdatedAt { get; set; }
     }

@@ -13,6 +13,8 @@ namespace Notikikassa.Data
         public string Temp => Path.Combine(Root, "Temp");
         /// <summary>Токен кассы для CRM (DPAPI), вне базы и резервных копий.</summary>
         public string DeviceKeyFile => Path.Combine(Root, "device.key");
+        /// <summary>DPAPI-protected capability secrets; not part of SQLite backups.</summary>
+        public string SerializedAssignmentSecretsFile => Path.Combine(Root, "serialized-assignments.dpapi");
 
         public AppPaths(string root = null)
         {
