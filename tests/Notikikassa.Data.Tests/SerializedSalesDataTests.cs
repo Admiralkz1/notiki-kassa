@@ -165,7 +165,7 @@ namespace Notikikassa.Data.Tests
         {
             using (var temp = new TempDb())
             {
-                var file = Path.Combine(temp.T.Dir, "serialized-assignments.dpapi");
+                var file = Path.Combine(temp.Dir, "serialized-assignments.dpapi");
                 const string uid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
                 const string capability = "unique-capability-secret-value";
                 var store = new DpapiSerializedAssignmentSecretStore(file);
