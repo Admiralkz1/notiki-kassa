@@ -123,6 +123,14 @@ namespace Notikikassa.Data.Tests
                 Assert.Equal("original.png", (string)e.One("SELECT image_path FROM catalog_items"));
                 Assert.Equal(1, server.Uploads);
 
+                update.MainPhotoHash = null;
+                e.Feed.ApplyPage(new[] { update }, 2);
+                Assert.Null(exchange.Sync(credentials));
+                Assert.True(e.One("SELECT image_path FROM catalog_items") is DBNull);
+                Assert.True(File.Exists(Path.Combine(directory, "original.png")));
+
+                update.MainPhotoHash = hash;
+                e.Feed.ApplyPage(new[] { update }, 3);
                 server.Remote = remote;
                 Assert.Null(exchange.Sync(credentials));
                 var expected = "crm-" + hash + ".png";
@@ -134,7 +142,7 @@ namespace Notikikassa.Data.Tests
                 Assert.Equal(2, server.Downloads);
 
                 update.MainPhotoHash = null;
-                e.Feed.ApplyPage(new[] { update }, 2);
+                e.Feed.ApplyPage(new[] { update }, 4);
                 Assert.Null(exchange.Sync(credentials));
                 Assert.True(e.One("SELECT image_path FROM catalog_items") is DBNull);
                 Assert.True(File.Exists(Path.Combine(directory, expected)));

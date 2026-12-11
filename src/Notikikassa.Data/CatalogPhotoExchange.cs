@@ -27,16 +27,16 @@ namespace Notikikassa.Data
         public string Sync(SyncCredentials credentials)
         {
             string error = null;
+            foreach (var row in Read(ref _downloadCursor, "type='product' AND is_active=1 AND crm_photo_hash IS NOT NULL"))
+            {
+                try { Apply(credentials, row); }
+                catch (Exception ex) when (Recoverable(ex)) { error = "Получение фото из CRM: " + ex.Message; }
+            }
             // Aliases can deactivate the original local card. Its photo still belongs to the imported product.
             foreach (var row in Read(ref _uploadCursor, "type='product' AND (local_photo_path IS NOT NULL OR (image_path IS NOT NULL AND image_path NOT LIKE 'crm-%'))"))
             {
                 try { Upload(credentials, row); }
                 catch (Exception ex) when (Recoverable(ex)) { error = "Загрузка фото в CRM: " + ex.Message; }
-            }
-            foreach (var row in Read(ref _downloadCursor, "type='product' AND is_active=1 AND crm_photo_hash IS NOT NULL"))
-            {
-                try { Apply(credentials, row); }
-                catch (Exception ex) when (Recoverable(ex)) { error = "Получение фото из CRM: " + ex.Message; }
             }
             return error;
         }
@@ -88,7 +88,7 @@ namespace Notikikassa.Data
                     if (File.Exists(temporary)) File.Delete(temporary);
                 }
             }
-            else if (row.Current == null || !row.Current.StartsWith("crm-", StringComparison.Ordinal))
+            else if (row.Current == null || (row.Uploaded == null && !row.Current.StartsWith("crm-", StringComparison.Ordinal)))
             {
                 return; // a standalone local photo may still be waiting to upload
             }
