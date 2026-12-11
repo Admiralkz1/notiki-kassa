@@ -32,10 +32,23 @@ namespace Notikikassa.Desktop.Services
         {
             if (string.IsNullOrEmpty(name)) return null;
             var p = ThumbPath(name);
-            if (!File.Exists(p)) return null; // файл мог быть удалён вручную — не падаем
+            if (!File.Exists(p))
+            {
+                if (!name.StartsWith("crm-", StringComparison.Ordinal)) return null;
+                p = Path.Combine(_dir, Path.GetFileName(name));
+                if (!File.Exists(p)) return null;
+            }
             var bmp = new BitmapImage();
-            bmp.BeginInit(); bmp.CacheOption = BitmapCacheOption.OnLoad; bmp.UriSource = new Uri(p); bmp.EndInit(); bmp.Freeze();
-            return bmp;
+            try
+            {
+                bmp.BeginInit(); bmp.CacheOption = BitmapCacheOption.OnLoad; bmp.DecodePixelWidth = 160;
+                bmp.UriSource = new Uri(p); bmp.EndInit(); bmp.Freeze();
+                return bmp;
+            }
+            catch (Exception ex) when (ex is IOException || ex is NotSupportedException || ex is System.IO.FileFormatException)
+            {
+                return null;
+            }
         }
 
         private static void SaveThumb(string src, string dst)

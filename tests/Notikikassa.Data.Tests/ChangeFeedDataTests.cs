@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
+using System.Security.Cryptography;
 using Newtonsoft.Json.Linq;
 using Notikikassa.Core;
 using Notikikassa.Core.Domain;
@@ -75,6 +77,67 @@ namespace Notikikassa.Data.Tests
                 Assert.True(e.State.CatalogManaged);
                 Assert.Throws<ValidationException>(() => e.Catalog.Save(e.Owner, e.Mouse));
                 Assert.Equal(1L, (long)e.One("SELECT COUNT(*) FROM audit_log WHERE action='crm_changes_applied'"));
+            }
+        }
+
+        private sealed class PhotoServer : ICatalogPhotoTransport
+        {
+            public int Uploads;
+            public int Downloads;
+            public byte[] Remote;
+            public string UploadPhoto(SyncCredentials credentials, string uid, string sha256, byte[] contents)
+            {
+                Uploads++;
+                return "saved";
+            }
+
+            public byte[] DownloadPhoto(SyncCredentials credentials, string uid, string sha256)
+            {
+                Downloads++;
+                return Remote;
+            }
+        }
+
+        [Fact]
+        public void Photo_exchange_uploads_once_and_keeps_the_last_verified_photo_during_retries()
+        {
+            using (var e = new Env())
+            {
+                var directory = new AppPaths(e.T.Dir).ProductImages;
+                e.One("UPDATE catalog_items SET image_path='original.png' WHERE id=@id", "@id", e.Mouse.Id);
+                var local = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1 };
+                var remote = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 2 };
+                File.WriteAllBytes(Path.Combine(directory, "original.png"), local);
+                string hash;
+                using (var sha = SHA256.Create())
+                    hash = BitConverter.ToString(sha.ComputeHash(remote)).Replace("-", "").ToLowerInvariant();
+                var update = Item(e.Mouse.Uid, e.Mice.Uid, "Мышь M185", 550000);
+                update.HasMainPhoto = true;
+                update.MainPhotoHash = hash;
+                e.Feed.ApplyPage(new[] { update }, 1);
+                var server = new PhotoServer { Remote = local };
+                var exchange = new CatalogPhotoExchange(e.T.Db, directory, server);
+                var credentials = new SyncCredentials();
+
+                Assert.NotNull(exchange.Sync(credentials));
+                Assert.Equal("original.png", (string)e.One("SELECT image_path FROM catalog_items"));
+                Assert.Equal(1, server.Uploads);
+
+                server.Remote = remote;
+                Assert.Null(exchange.Sync(credentials));
+                var expected = "crm-" + hash + ".png";
+                Assert.Equal(expected, (string)e.One("SELECT image_path FROM catalog_items"));
+                Assert.Equal(remote, File.ReadAllBytes(Path.Combine(directory, expected)));
+                Assert.True(File.Exists(Path.Combine(directory, "original.png")));
+                Assert.Null(exchange.Sync(credentials));
+                Assert.Equal(1, server.Uploads);
+                Assert.Equal(2, server.Downloads);
+
+                update.MainPhotoHash = null;
+                e.Feed.ApplyPage(new[] { update }, 2);
+                Assert.Null(exchange.Sync(credentials));
+                Assert.True(e.One("SELECT image_path FROM catalog_items") is DBNull);
+                Assert.True(File.Exists(Path.Combine(directory, expected)));
             }
         }
 

@@ -112,7 +112,8 @@ namespace Notikikassa.Desktop
                     // Команды владельца выполняются только через ShiftService с его проверками (шаг 1.4b).
                     commands: new RemoteCommandProcessor(syncTransport, new RemoteCommandStore(db), ctx.Shifts, users, clock, ctx.SyncState,
                         new OutboxRepository(db), () => ctx.CartHasItems, appVersion),
-                    reconcile: new ReconcileApplier(db), serializedAssignments: serializedAssignments);
+                    reconcile: new ReconcileApplier(db), serializedAssignments: serializedAssignments,
+                    photos: new CatalogPhotoExchange(db, paths.ProductImages, syncTransport));
                 // Каталог под управлением CRM (шаг 1.4): после первой ленты с каталогом локальная правка запрещена в сервисе.
                 ctx.Catalog.CatalogManaged = () => syncState.CatalogManaged;
                 _syncAgent = new SyncAgent(ctx.Sync);
