@@ -114,20 +114,20 @@ namespace Notikikassa.Data
             var name = (x.Name ?? "").Trim();
             if (name.Length == 0) throw new ValidationException("Позиция из CRM без названия.");
             if (x.SalePrice <= 0) throw new ValidationException("Цена позиции из CRM должна быть больше нуля.");
-            if (x.PurchasePrice.HasValue && x.PurchasePrice.Value < 0) throw new ValidationException("Закупочная цена из CRM отрицательная.");
+            // CRM never sends purchase cost to a POS terminal; defensively ignore any legacy value.
             var type = x.ItemType == "service" ? "service" : x.ItemType == "product" ? "product" : throw new ValidationException("Неизвестный тип позиции из CRM.");
             var p = new object[]
             {
                 "@t", type, "@cat", categoryId, "@n", name, "@d", Nz(x.Description), "@sku", Nz(x.Sku), "@bc", Nz(x.Barcode),
-                "@sp", x.SalePrice, "@pp", x.PurchasePrice.HasValue ? (object)x.PurchasePrice.Value : null, "@a", x.IsActive ? 1 : 0, "@now", now, "@u", x.Uid
+                "@sp", x.SalePrice, "@pp", null, "@track", x.TrackingMode == "serialized" ? "serialized" : "quantity", "@a", x.IsActive ? 1 : 0, "@now", now, "@u", x.Uid
             };
             if (Id(c, "catalog_items", x.Uid) == null)
-                Exec(c, @"INSERT INTO catalog_items(uid,type,category_id,name,description,sku,barcode,sale_price_minor,purchase_price_minor,is_active,created_at,updated_at,managed_by_crm)
-                          VALUES(@u,@t,@cat,@n,@d,@sku,@bc,@sp,@pp,@a,@now,@now,1)", p);
+                Exec(c, @"INSERT INTO catalog_items(uid,type,category_id,name,description,sku,barcode,sale_price_minor,purchase_price_minor,tracking_mode,is_active,created_at,updated_at,managed_by_crm)
+                          VALUES(@u,@t,@cat,@n,@d,@sku,@bc,@sp,@pp,@track,@a,@now,@now,1)", p);
             else
                 // Фото (image_path) — локальное и не трогается.
                 Exec(c, @"UPDATE catalog_items SET type=@t,category_id=@cat,name=@n,description=@d,sku=@sku,barcode=@bc,sale_price_minor=@sp,
-                          purchase_price_minor=@pp,is_active=@a,updated_at=@now,managed_by_crm=1 WHERE uid=@u", p);
+                          tracking_mode=@track,is_active=@a,updated_at=@now,managed_by_crm=1 WHERE uid=@u", p);
         }
 
         /// <summary>
@@ -240,7 +240,7 @@ namespace Notikikassa.Data
                         {
                             ["uid"] = r.GetString(0), ["category_uid"] = r.GetString(1), ["type"] = r.GetString(2), ["name"] = r.GetString(3),
                             ["description"] = Tok(r, 4), ["sku"] = Tok(r, 5), ["barcode"] = Tok(r, 6), ["sale_price"] = r.GetInt64(7),
-                            ["purchase_price"] = r.IsDBNull(8) ? JValue.CreateNull() : (JToken)r.GetInt64(8), ["is_active"] = r.GetInt64(9) == 1
+                            ["purchase_price"] = JValue.CreateNull(), ["is_active"] = r.GetInt64(9) == 1
                         });
             }
             return new JObject { ["database_id"] = databaseId, ["categories"] = categories, ["items"] = items }.ToString(Newtonsoft.Json.Formatting.None);

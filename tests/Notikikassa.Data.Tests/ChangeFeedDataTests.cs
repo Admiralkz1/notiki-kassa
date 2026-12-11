@@ -79,6 +79,21 @@ namespace Notikikassa.Data.Tests
         }
 
         [Fact]
+        public void Purchase_cost_from_a_legacy_change_feed_is_ignored_by_the_kassa()
+        {
+            using (var e = new Env())
+            {
+                var incoming = Item(e.Mouse.Uid, e.Mice.Uid, "Мышь M185", 550000);
+                incoming.PurchasePrice = 350000;
+
+                e.Feed.ApplyPage(new List<ChangeItem> { incoming }, 1);
+
+                Assert.True(e.One("SELECT purchase_price_minor FROM catalog_items WHERE uid=@u", "@u", e.Mouse.Uid) is DBNull);
+                Assert.Null(e.Catalog.Search(e.Owner, "", null).Single().PurchasePrice);
+            }
+        }
+
+        [Fact]
         public void A_local_category_with_the_same_name_takes_the_crm_uid()
         {
             using (var e = new Env())

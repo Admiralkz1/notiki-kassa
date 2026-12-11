@@ -145,6 +145,18 @@ namespace Notikikassa.Data.Tests
 
 
         [Fact]
+        public void Invalid_serialized_assignment_feed_does_not_look_like_an_empty_revocation_list()
+        {
+            var h = new Handler { Respond = (r, b) => Json(HttpStatusCode.OK, "{\"server_time\":\"2026-12-10T09:00:00.000Z\"}") };
+            var t = new HttpSyncTransport(h);
+
+            var ex = Assert.Throws<SyncTransportException>(() => t.GetSerializedAssignments(Cred));
+
+            Assert.Equal(SyncFailureKind.Transient, ex.Kind);
+            Assert.Contains("назначений", ex.Message);
+        }
+
+        [Fact]
         public void Commands_are_read_and_statuses_reported_with_the_database_id()
         {
             var h = new Handler { Respond = (r, b) => Json(HttpStatusCode.OK,

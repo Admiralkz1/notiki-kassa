@@ -43,6 +43,12 @@ namespace Notikikassa.Core.Domain
         public int Quantity { get; set; }
         public Money UnitPrice { get; set; }
         public Money? UnitCost { get; set; }
+        public string InstanceUid { get; set; }
+        public string InventoryCode { get; set; }
+        public string SerialNumber { get; set; }
+        public string AssignmentUid { get; set; }
+        public int? AssignmentGeneration { get; set; }
+        public string CapabilityProof { get; set; }
         /// <summary>Цена × количество до скидки.</summary>
         public Money LineSubtotal => UnitPrice * Quantity;
         private Money? _lineTotal;

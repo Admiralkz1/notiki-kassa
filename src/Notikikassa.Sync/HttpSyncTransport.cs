@@ -7,6 +7,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using Notikikassa.Core.Domain;
 using Notikikassa.Core.Sync;
 
 namespace Notikikassa.Sync
@@ -16,7 +17,7 @@ namespace Notikikassa.Sync
     /// TLS 1.2 включается явно (на Windows 8.1 .NET 4.8 сам его не предлагает). Ответы CRM переводятся в
     /// SyncTransportException: подтверждённый отзыв — Revoked, всё сетевое и 5xx — Transient.
     /// </summary>
-    public class HttpSyncTransport : ISyncTransport, IDisposable
+    public class HttpSyncTransport : ISyncTransport, ISerializedAssignmentTransport, IDisposable
     {
         private readonly HttpClient _http;
 
@@ -105,13 +106,41 @@ namespace Notikikassa.Sync
                         Type = (string)i["type"], Uid = (string)i["uid"], Name = (string)i["name"], SortOrder = (int?)i["sort_order"] ?? 0,
                         IsActive = (bool?)i["is_active"] ?? false, CategoryUid = (string)i["category_uid"], ItemType = (string)i["item_type"],
                         Description = (string)i["description"], Sku = (string)i["sku"], Barcode = (string)i["barcode"],
-                        SalePrice = Integer(i["sale_price"]) ?? 0, PurchasePrice = Integer(i["purchase_price"]),
+                        SalePrice = Integer(i["sale_price"]) ?? 0, PurchasePrice = Integer(i["purchase_price"]), TrackingMode = (string)i["tracking_mode"] ?? "quantity",
                         Role = (string)i["role"], Allowed = (bool?)i["allowed"] ?? false, LocalUid = (string)i["local_uid"], ItemUid = (string)i["item_uid"],
                         Unit = (string)i["unit"], InventoryManaged = (bool?)i["inventory_managed"] ?? false, StockKnown = (bool?)i["stock_known"] ?? false,
                         OnHand = (int?)i["on_hand"] ?? 0, LowStockThreshold = (int?)i["low_stock_threshold"], ThroughEventSeq = (long?)i["through_event_seq"] ?? 0
                     });
                 }
             return page;
+        }
+
+        public IList<SerializedAssignment> GetSerializedAssignments(SyncCredentials c)
+        {
+            var json = Send(HttpMethod.Get, c.BaseUrl, "/api/pos/v1/serialized-assignments", c.Token, null);
+            var assignments = json["assignments"] as JArray;
+            if (assignments == null)
+                throw new SyncTransportException(SyncFailureKind.Transient, "CRM вернула некорректный список серийных назначений; локальные назначения не изменены.");
+            var result = new List<SerializedAssignment>();
+            foreach (var token in assignments)
+            {
+                    if (!(token is JObject a))
+                        throw new SyncTransportException(SyncFailureKind.Transient, "CRM вернула некорректную запись серийного назначения; локальные назначения не изменены.");
+                    result.Add(new SerializedAssignment
+                    {
+                        AssignmentUid = (string)a["assignment_uid"],
+                        Generation = (int?)a["generation"] ?? 0,
+                        Capability = (string)a["capability"],
+                        InstanceUid = (string)a["instance_uid"],
+                        InventoryCode = (string)a["inventory_code"],
+                        SerialNumber = (string)a["serial_number"],
+                        CatalogItemUid = (string)a["catalog_item_uid"],
+                        Name = (string)a["name"],
+                        Sku = (string)a["sku"],
+                        SalePrice = Integer(a["sale_price"]) ?? 0
+                    });
+            }
+            return result;
         }
 
         public CommandsPage GetCommands(SyncCredentials c)

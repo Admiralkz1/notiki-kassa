@@ -79,14 +79,16 @@ namespace Notikikassa.Core.Sync
         private readonly IHistoryBackfill _backfill; private readonly string _appVersion; private readonly int _schema;
         private readonly Func<double> _random;
         private readonly IChangeFeedStore _changes; private readonly IImportSource _imports;
+        private readonly ISerializedAssignmentStore _serializedAssignments;
         private readonly RemoteCommandProcessor _commands; private readonly IReconcileStore _reconcile;
         private readonly object _gate = new object();
 
         public SyncEngine(IOutboxStore outbox, ISyncStateStore state, IDeviceKeyStore keys, ISyncTransport transport, IClock clock,
             IAuditLog audit, IHistoryBackfill backfill, string appVersion, int schema, Func<double> random = null,
-            IChangeFeedStore changes = null, IImportSource imports = null, RemoteCommandProcessor commands = null, IReconcileStore reconcile = null)
+            IChangeFeedStore changes = null, IImportSource imports = null, RemoteCommandProcessor commands = null, IReconcileStore reconcile = null,
+            ISerializedAssignmentStore serializedAssignments = null)
         {
-            _changes = changes; _imports = imports; _commands = commands; _reconcile = reconcile;
+            _changes = changes; _imports = imports; _commands = commands; _reconcile = reconcile; _serializedAssignments = serializedAssignments;
             _outbox = outbox; _state = state; _keys = keys; _transport = transport; _clock = clock; _audit = audit;
             _backfill = backfill; _appVersion = appVersion; _schema = schema;
             var rnd = new Random();
@@ -174,6 +176,7 @@ namespace Notikikassa.Core.Sync
                     // Лента применяется и в режиме сверки: каталог и сотрудники нужны для восстановления записей (6.7).
                     SendImportsOnce(cred, result);
                     PullChanges(cred, result);
+                    PullSerializedAssignments(cred, result);
                     if (_state.ReconcileRequired && _reconcile != null) Reconcile(cred, result);
                     if (_commands != null) RunCommands(cred, result);
                     _state.LastSyncOkUtc = _clock.UtcNow;
@@ -286,6 +289,22 @@ namespace Notikikassa.Core.Sync
                 }
                 result.ChangesApplied += page.Items.Count;
                 if (!page.HasMore) return;
+            }
+        }
+
+        /// <summary>Получает эксклюзивные назначения своей кассы. Секрет сохраняется отдельным DPAPI-хранилищем.</summary>
+        private void PullSerializedAssignments(SyncCredentials cred, SyncRunResult result)
+        {
+            if (_serializedAssignments == null) return;
+            var transport = _transport as ISerializedAssignmentTransport;
+            if (transport == null) return;
+            try
+            {
+                _serializedAssignments.ApplyServerAssignments(transport.GetSerializedAssignments(cred));
+            }
+            catch (SyncTransportException ex) when (ex.Kind == SyncFailureKind.Refused)
+            {
+                result.Error = "Список серийных назначений CRM: " + ex.Message;
             }
         }
 

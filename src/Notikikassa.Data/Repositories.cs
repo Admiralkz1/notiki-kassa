@@ -166,7 +166,7 @@ namespace Notikikassa.Data
     {
         private readonly Db _db;
         public CatalogRepository(Db db) { _db = db; }
-        private const string Cols = "id,type,category_id,name,description,sku,barcode,sale_price_minor,purchase_price_minor,image_path,is_active,created_at,updated_at,uid";
+        private const string Cols = "id,type,category_id,name,description,sku,barcode,sale_price_minor,purchase_price_minor,image_path,is_active,created_at,updated_at,uid,tracking_mode";
 
         public IList<CatalogItem> Search(string text, long? categoryId, bool includeInactive)
         {
@@ -233,7 +233,7 @@ namespace Notikikassa.Data
             Name = r.GetString(3), Description = Db.Str(r.GetValue(4)), Sku = Db.Str(r.GetValue(5)), Barcode = Db.Str(r.GetValue(6)),
             SalePrice = new Money(r.GetInt64(7)), PurchasePrice = r.IsDBNull(8) ? (Money?)null : new Money(r.GetInt64(8)),
             ImagePath = Db.Str(r.GetValue(9)), IsActive = r.GetInt32(10) == 1,
-            CreatedAt = Db.ParseIso(r.GetValue(11)), UpdatedAt = Db.ParseIso(r.GetValue(12)), Uid = Db.Str(r.GetValue(13))
+            CreatedAt = Db.ParseIso(r.GetValue(11)), UpdatedAt = Db.ParseIso(r.GetValue(12)), Uid = Db.Str(r.GetValue(13)), TrackingMode = Db.Str(r.GetValue(14)) ?? "quantity"
         };
     }
 }

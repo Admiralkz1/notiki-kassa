@@ -77,6 +77,10 @@ namespace Notikikassa.Desktop
                     throw new InvalidOperationException("После обновления проверка целостности базы не пройдена. Восстановите данные из резервной копии «Перед обновлением».");
 
                 var users = new UserRepository(db);
+                var meta = new AppMetaRepository(db);
+                var syncState = new SyncStateStore(meta);
+                var serializedAssignments = new SerializedAssignmentRepository(
+                    db, new DpapiSerializedAssignmentSecretStore(paths.SerializedAssignmentSecretsFile));
                 var audit = new AuditLogRepository(db, clock);
                 var catalogRepo = new CatalogRepository(db);
                 var shiftRepo = new ShiftRepository(db);
@@ -86,19 +90,20 @@ namespace Notikikassa.Desktop
                     Analytics = new AnalyticsService(new AnalyticsRepository(db), users),
                     SaleQuery = new SaleQueryService(queryRepo),
                     Refunds = new RefundService(new RefundRepository(db), queryRepo, shiftRepo, audit, clock),
-                    Sales = new SaleService(catalogRepo, new SaleRepository(db), shiftRepo, audit, clock),
+                    Sales = new SaleService(catalogRepo, new SaleRepository(db), shiftRepo, audit, clock, serializedAssignments, syncState),
                     Shifts = new ShiftService(shiftRepo, audit, clock),
                     Auth = new AuthService(users, audit, clock, new LoginThrottle(clock)),
                     Users = new UserService(users, audit, clock, shifts: shiftRepo),
                     Catalog = new CatalogService(new CategoryRepository(db), catalogRepo, audit, clock),
                     Images = new ImageStore(paths.ProductImages) { MaxBytes = settingsStore.Load().MaxImageBytes },
-                    Backup = backup, Settings = settingsStore, BackupState = new BackupState(), Paths = paths, Meta = new AppMetaRepository(db),
+                    Backup = backup, Settings = settingsStore, BackupState = new BackupState(), Paths = paths, Meta = meta,
+                    SerializedAssignments = serializedAssignments,
                     Stock = new StockQuery(db)
                 };
                 // Повторный ввод пароля владельца для закрытия смены и изъятия на кассе, отозванной в CRM (Р18).
                 ctx.Shifts.Reauth = ctx.Auth;
                 // Обмен с CRM (шаг 1.3): без регистрации ничего не отправляет; продажи от сети не зависят.
-                ctx.SyncState = new SyncStateStore(ctx.Meta);
+                ctx.SyncState = syncState;
                 var syncTransport = new HttpSyncTransport();
                 var appVersion = typeof(App).Assembly.GetName().Version.ToString();
                 ctx.Sync = new SyncEngine(new OutboxRepository(db), ctx.SyncState, new DpapiDeviceKeyStore(paths.DeviceKeyFile), syncTransport,
@@ -107,9 +112,8 @@ namespace Notikikassa.Desktop
                     // Команды владельца выполняются только через ShiftService с его проверками (шаг 1.4b).
                     commands: new RemoteCommandProcessor(syncTransport, new RemoteCommandStore(db), ctx.Shifts, users, clock, ctx.SyncState,
                         new OutboxRepository(db), () => ctx.CartHasItems, appVersion),
-                    reconcile: new ReconcileApplier(db));
+                    reconcile: new ReconcileApplier(db), serializedAssignments: serializedAssignments);
                 // Каталог под управлением CRM (шаг 1.4): после первой ленты с каталогом локальная правка запрещена в сервисе.
-                var syncState = (SyncStateStore)ctx.SyncState;
                 ctx.Catalog.CatalogManaged = () => syncState.CatalogManaged;
                 _syncAgent = new SyncAgent(ctx.Sync);
                 _syncAgent.Completed += _ => ctx.RaiseSyncChanged();
@@ -218,6 +222,7 @@ namespace Notikikassa.Desktop
         public SyncEngine Sync; public SyncAgent SyncAgent; public ISyncStateStore SyncState;
         /// <summary>Остаток по данным CRM для показа рядом с товаром (только показ).</summary>
         public IStockQuery Stock;
+        public ISerializedAssignmentStore SerializedAssignments;
         /// <summary>Есть ли товары в текущем чеке (экран продажи задаёт проверку): запрос закрытия ждёт его завершения (план 7.4).</summary>
         public Func<bool> CartProbe;
         public bool CartHasItems { get { var p = CartProbe; try { return p != null && p(); } catch { return false; } } }
