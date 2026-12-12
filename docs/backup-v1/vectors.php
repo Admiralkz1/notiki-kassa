@@ -1,7 +1,7 @@
 <?php
 
 // Synthetic interoperability fixture only. Never use these keys outside tests.
-$path = __DIR__.'/vector.txt';
+$path = ($argv[1] ?? '') === '--generate' ? $argv[2] : ($argv[1] ?? __DIR__.'/vector.txt');
 if (($argv[1] ?? '') === '--generate') {
     $pair = sodium_crypto_box_keypair();
     $sign = sodium_crypto_sign_keypair();
@@ -25,6 +25,7 @@ function checkVector(bool $ok): void
         throw new RuntimeException('Backup v1 fixture mismatch');
     }
 }
+checkVector($expected === 'Notiki / проверка');
 checkVector(sodium_crypto_sign_verify_detached($signature, $message, $verify));
 checkVector(! sodium_crypto_sign_verify_detached($signature, substr($message, 0, -1), $verify));
 $aad = substr($message, 0, 108);
