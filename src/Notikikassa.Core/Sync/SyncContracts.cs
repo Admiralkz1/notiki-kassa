@@ -332,6 +332,13 @@ namespace Notikikassa.Core.Sync
     }
 
     /// <summary>Хранилище токена кассы вне SQLite (DPAPI): не попадает в резервные копии.</summary>
+    public interface IBoundDeviceKeyStore : IDeviceKeyStore
+    {
+        void SaveBound(string token, string device, string database, string url, string terminal);
+        // null only for a readable legacy token with no binding.
+        bool? Matches(string device, string database, string url, string terminal);
+    }
+
     public interface IDeviceKeyStore
     {
         string Load();
