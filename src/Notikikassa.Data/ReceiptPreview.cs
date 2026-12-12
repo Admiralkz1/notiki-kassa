@@ -10,15 +10,23 @@ using Notikikassa.Core.Services;
 
 namespace Notikikassa.Data
 {
-    public sealed class ReceiptPreview
+    public sealed partial class ReceiptPreview
     {
         private readonly Db _db;
         public ReceiptPreview(Db db) { _db = db; }
 
-        public IList<string> ForSale(User actor, long saleId)
+        public IList<string> ForSale(User actor, long saleId) => Documents(actor, saleId).ConvertAll(d => d.Text);
+
+        public sealed class Document
+        {
+            public string Uid { get; internal set; }
+            public string Text { get; internal set; }
+        }
+
+        public List<Document> Documents(User actor, long saleId)
         {
             Permissions.Require(actor, Permission.ViewOwnSales);
-            var result = new List<string>();
+            var result = new List<Document>();
             using (var c = _db.Open())
             using (var cmd = Sql.Cmd(c, @"SELECT d.snapshot_json FROM receipt_documents d
                 JOIN sales s ON s.id=d.sale_id
@@ -28,16 +36,17 @@ namespace Notikikassa.Data
                 while (reader.Read())
                 {
                     using var json = new JsonTextReader(new System.IO.StringReader(reader.GetString(0))) { DateParseHandling = DateParseHandling.None };
-                    result.Add(Render(JObject.Load(json)));
+                    var doc = JObject.Load(json);
+                    result.Add(new Document { Uid = (string)doc["receipt_uid"], Text = Render(doc) });
                 }
             return result;
         }
 
-        private static string Render(JObject doc)
+        private static string Render(JObject doc, bool preview = true)
         {
             if ((int)doc["template_version"] != 1 || (int)doc["version"] != 1)
                 throw new ValidationException("Обновите кассу для просмотра чека.");
-            var text = new StringBuilder("ПРОСМОТР · ");
+            var text = new StringBuilder(preview ? "ПРОСМОТР · " : "");
             text.Append(doc["refund_uid"] == null ? "Продажа " : "Возврат ").AppendLine((string)doc["number"]);
             text.Append("Продажа ").AppendLine((string)doc["sale_number"]);
             text.AppendLine(Db.ParseIso((string)doc["occurred_at"]).ToLocalTime().ToString("dd.MM.yyyy HH:mm"));

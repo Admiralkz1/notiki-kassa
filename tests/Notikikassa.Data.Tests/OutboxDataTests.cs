@@ -75,6 +75,38 @@ namespace Notikikassa.Data.Tests
         private static JObject Payload(Dictionary<string, object> e) => JObject.Parse((string)e["payload"]);
 
         [Fact]
+        public void Copies_are_idempotent_audited_and_outside_financial_sequence()
+        {
+            using var e = new Env();
+            e.Shifts.Open(e.Cashier, Money.Zero);
+            var sale = e.Sell(e.Cashier, 3, PaymentMethod.Cash, 1000);
+            var service = new ReceiptPreview(e.T.Db);
+            var uid = "ks-" + sale.Uid;
+            var request = Guid.NewGuid();
+            var install = Guid.NewGuid();
+            var before = e.Scalar("SELECT max(seq) FROM sync_outbox");
+            int calls = 0;
+            Action<string> send = text =>
+            {
+                calls++;
+                Assert.Contains("Мышь", text);
+                Assert.Equal("reserved", service.OutputCopy(e.Cashier, uid, request, install, 58, true, _ => calls++));
+            };
+            Assert.Equal("submitted", service.OutputCopy(e.Cashier, uid, request, install, 58, true, send));
+            Assert.Equal("submitted", service.OutputCopy(e.Cashier, uid, request, install, 58, true, send));
+            Assert.Throws<InvalidOperationException>(() => service.OutputCopy(e.Cashier, uid, request, install, 80, true, send));
+            var failed = Guid.NewGuid();
+            Assert.Throws<IOException>(() => service.OutputCopy(e.Owner, uid, failed, install, 80, false, _ => throw new IOException()));
+            Assert.Equal("failed", service.OutputCopy(e.Owner, uid, failed, install, 80, false, send));
+            Assert.Equal(1, calls);
+            Assert.Equal("4", e.Scalar("SELECT count(*) FROM receipt_print_outbox"));
+            Assert.Equal("0", e.Scalar("SELECT count(*) FROM receipt_original_claims"));
+            Assert.Equal(before, e.Scalar("SELECT max(seq) FROM sync_outbox"));
+            Assert.Throws<SQLiteException>(() => e.Exec("DELETE FROM receipt_print_results"));
+            Assert.Throws<SQLiteException>(() => e.Exec("UPDATE receipt_print_requests SET width_mm=58"));
+        }
+
+        [Fact]
         public void Receipts_survive_catalog_changes_refund_and_outbox_replay()
         {
             using (var e = new Env())
