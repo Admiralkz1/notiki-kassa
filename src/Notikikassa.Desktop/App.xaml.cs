@@ -106,6 +106,7 @@ namespace Notikikassa.Desktop
                 // Повторный ввод пароля владельца для закрытия смены и изъятия на кассе, отозванной в CRM (Р18).
                 ctx.Shifts.Reauth = ctx.Auth;
                 // Обмен с CRM (шаг 1.3): без регистрации ничего не отправляет; продажи от сети не зависят.
+                ctx.Receipts.RecoverInterruptedOutput();
                 ctx.SyncState = syncState;
                 var syncTransport = new HttpSyncTransport();
                 var appVersion = typeof(App).Assembly.GetName().Version.ToString();

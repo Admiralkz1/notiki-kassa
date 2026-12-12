@@ -335,7 +335,7 @@ namespace Notikikassa.Sync
         private static JObject ParseRaw(string text)
         {
             using (var reader = new JsonTextReader(new System.IO.StringReader(text)) { DateParseHandling = DateParseHandling.None })
-                return JObject.Load(reader);
+                return JObject.Load(reader, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
         }
 
         private static Exception Root(Exception e) { while (e.InnerException != null) e = e.InnerException; return e; }

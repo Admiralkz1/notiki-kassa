@@ -75,6 +75,93 @@ namespace Notikikassa.Data.Tests
 
         private static JObject Payload(Dictionary<string, object> e) => JObject.Parse((string)e["payload"]);
 
+        private sealed class ReceiptServer : IReceiptTransport
+        {
+            public bool Supported = true;
+            public bool Confirmed;
+            public bool SupportsReceipts(SyncCredentials c) => Supported;
+            public bool AttachReceipt(SyncCredentials c, string eventUid, string entityUid, string hash, string receipt) => true;
+            public string ReceiptStatus(SyncCredentials c, string[] uids)
+            {
+                var rows = new JArray();
+                foreach (var uid in uids) rows.Add(new JObject
+                {
+                    ["receipt_uid"] = uid, ["state"] = Confirmed ? "confirmed" : "pending_dependency", ["assemblies"] = new JArray()
+                });
+                return new JObject { ["receipts"] = rows }.ToString();
+            }
+        }
+
+        [Fact]
+        public void Receipt_confirmation_survives_outbox_pruning_and_downgrade()
+        {
+            using var e = new Env();
+            var meta = new AppMetaRepository(e.T.Db);
+            meta.Set("crm_base_url", "https://example.test");
+            meta.Set("terminal_code","A1");
+            var creds = new SyncCredentials { BaseUrl = meta.Get("crm_base_url"), TerminalCode = meta.TerminalCode, DatabaseId = meta.DatabaseId };
+            var server = new ReceiptServer();
+            var exchange = new ReceiptExchange(e.T.Db, server);
+            e.Shifts.Open(e.Cashier, Money.Zero);
+            Assert.Null(exchange.Sync(creds));
+            var first = e.Sell(e.Cashier, 1);
+            var row = new OutboxRepository(e.T.Db).TakeDue(e.Clock.UtcNow, 10).Single(x => x.EventType == "sale.completed");
+            Assert.True(row.ExtendedReceipt);
+            var receipt = JObject.Parse(row.Payload)["receipt"];
+            Assert.Equal("ks-" + first.Uid, (string)receipt["receipt_uid"]);
+            Assert.Null(receipt["total"]);
+            Assert.Equal(OutboxWriter.Sha256Hex(row.Payload), row.PayloadSha256);
+            new OutboxRepository(e.T.Db).MarkAcked(row.EventUid, e.Clock.UtcNow);
+            e.Exec("DELETE FROM sync_outbox WHERE status='acked'");
+            exchange.Sync(creds);
+            Assert.Equal("acked", e.Scalar("SELECT state FROM receipt_sync"));
+            server.Confirmed = true;
+            exchange.Sync(creds);
+            Assert.Equal("confirmed", e.Scalar("SELECT state FROM receipt_sync"));
+            server.Supported = false;
+            Assert.NotNull(exchange.Sync(creds));
+            e.Sell(e.Cashier, 1);
+            Assert.Null(JObject.Parse(e.Scalar("SELECT payload FROM sync_outbox WHERE event_type='sale.completed'"))["receipt"]);
+            Assert.Equal("1", e.Scalar("SELECT count(*) FROM receipt_sync WHERE state='confirmed'"));
+        }
+
+        private class TestDevice : ReceiptDevice.IKeys
+        {
+            public string Prove(string name, bool create) => "test-key";
+        }
+
+        [Fact]
+        public void Original_claim_precedes_dispatch_and_survives_failure()
+        {
+            using var e = new Env();
+            e.T.Db.DeviceKeys = new TestDevice();
+            e.Shifts.Open(e.Cashier, Money.Zero);
+            var prior = e.Sell(e.Cashier, 1);
+            var receipts = new ReceiptPreview(e.T.Db);
+            Assert.Throws<UnauthorizedAccessException>(() => receipts.ActivateFutureOriginals(e.Cashier));
+            receipts.ActivateFutureOriginals(e.Owner);
+            var installation = Guid.Parse(e.Scalar("SELECT value FROM app_meta WHERE key='receipt_device_v1'").Split(':')[0]);
+            Assert.False(receipts.Documents(e.Cashier, prior.Id)[0].CanIssue);
+            var sale = e.Sell(e.Cashier, 1);
+            var uid = "ks-" + sale.Uid;
+            var request = Guid.NewGuid();
+            var count = 0;
+            Action<string> send = text =>
+            {
+                count++;
+                Assert.Equal("1", e.Scalar("SELECT count(*) FROM receipt_original_claims"));
+                throw new IOException();
+            };
+            Assert.Throws<IOException>(() => receipts.OutputOriginal(e.Cashier, uid, request, installation, 58, send));
+            Assert.Equal("failed", receipts.OutputOriginal(e.Cashier, uid, request, installation, 58, send));
+            Assert.Throws<SQLiteException>(() => receipts.OutputOriginal(e.Cashier, uid, Guid.NewGuid(), installation, 58, send));
+            Assert.False(receipts.Documents(e.Cashier, sale.Id)[0].CanIssue);
+            var other = e.Sell(e.Cashier, 1);
+            OriginalLedger.BeforeRestore(e.T.Db);
+            Assert.Throws<InvalidOperationException>(() => receipts.OutputOriginal(e.Cashier, "ks-" + other.Uid, Guid.NewGuid(), installation, 58, send));
+            Assert.Equal(1, count);
+        }
+
         private class AuditServer : IPrintTransport
         {
             public string Last;
@@ -121,6 +208,10 @@ namespace Notikikassa.Data.Tests
             using var e = new Env();
             e.Shifts.Open(e.Cashier, Money.Zero);
             var sale = e.Sell(e.Cashier, 3, PaymentMethod.Cash, 1000);
+            var search = new SaleQueryService(new SaleQueryRepository(e.T.Db));
+            var filter = new SaleFilter { ReceiptQuery = e.Scalar("SELECT number FROM receipt_documents") };
+            Assert.Equal(sale.Id, Assert.Single(search.Search(e.Cashier, filter)).Id);
+            Assert.Empty(search.Search(new User { Id = 999, Role = e.Cashier.Role, IsActive = true }, filter));
             var service = new ReceiptPreview(e.T.Db);
             var uid = "ks-" + sale.Uid;
             var request = Guid.NewGuid();

@@ -1,13 +1,18 @@
 using System;
 using System.Data.SQLite;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Notikikassa.Data.Tests")]
+
 namespace Notikikassa.Data
 {
     public class Db
     {
         private readonly string _connectionString;
+        internal ReceiptDevice.IKeys DeviceKeys { get; set; }
+        internal string FilePath { get; }
         public Db(string dbFile)
         {
+            FilePath = System.IO.Path.GetFullPath(dbFile);
             _connectionString = new SQLiteConnectionStringBuilder
             {
                 DataSource = dbFile,

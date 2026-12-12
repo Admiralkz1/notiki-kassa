@@ -117,6 +117,8 @@ namespace Notikikassa.Desktop.ViewModels
         }
         public string SummaryText => $"Позиций: {_cart.LineCount}, единиц: {_cart.UnitCount}";
 
+        private long _lastSaleId;
+        public RelayCommand OpenLastReceipt { get; }
         public RelayCommand CompleteCommand { get; }
         /// <summary>Быстрые кнопки скидки (5/10/15/20 % и «Нет»): параметр — процент или пустая строка.</summary>
         public ParamCommand SetDiscountCommand { get; }
@@ -128,6 +130,11 @@ namespace Notikikassa.Desktop.ViewModels
             ctx.CartProbe = () => !_cart.IsEmpty;
             _ctx = ctx; _user = user; _payment = Payments[0];
             // Кнопка недоступна при пустой корзине, без смены и пока идёт сохранение — защита от двойного оформления.
+            OpenLastReceipt = new RelayCommand(() =>
+            {
+                try { ReceiptOutput.ShowSale(ctx, user, _lastSaleId); }
+                catch (System.Exception) { MessageBox.Show("Продажа сохранена. Откройте чек из истории продаж."); }
+            }, () => !_busy && _lastSaleId > 0);
             CompleteCommand = new RelayCommand(Complete, () => !_busy && HasShift && !_cart.IsEmpty && DiscountError == null);
             SetDiscountCommand = new ParamCommand(p => DiscountText = (string)p ?? "");
             ClearFilterCommand = new RelayCommand(() => { FilterCategory = null; SearchText = ""; });
@@ -241,6 +248,7 @@ namespace Notikikassa.Desktop.ViewModels
             try
             {
                 var sale = _ctx.Sales.Complete(_user, _cart, Payment.Method);
+                _lastSaleId = sale.Id;
                 // Корзина очищается только после успешного сохранения.
                 _cart.Clear();               // сбрасывает и скидку
                 _discountText = ""; Raise("DiscountText"); DiscountError = null;

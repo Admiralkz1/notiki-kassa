@@ -20,6 +20,7 @@ namespace Notikikassa.Data
         public sealed class Document
         {
             public string Uid { get; internal set; }
+            public bool CanIssue { get; internal set; }
             public string Status { get; internal set; }
             public string Text { get; internal set; }
         }
@@ -29,7 +30,10 @@ namespace Notikikassa.Data
             Permissions.Require(actor, Permission.ViewOwnSales);
             var result = new List<Document>();
             using (var c = _db.Open())
-            using (var cmd = Sql.Cmd(c, @"SELECT d.snapshot_json,r.state FROM receipt_documents d LEFT JOIN receipt_sync r ON r.receipt_uid=d.receipt_uid
+            using (var cmd = Sql.Cmd(c, @"SELECT d.snapshot_json,r.state, EXISTS(SELECT 1 FROM receipt_epochs e
+                WHERE e.receipt_uid=d.receipt_uid AND e.epoch=(SELECT value FROM app_meta WHERE key='receipt_epoch')
+                AND (SELECT value FROM app_meta WHERE key='receipt_originals_suspended')='0'
+                AND NOT EXISTS(SELECT 1 FROM receipt_original_claims x WHERE x.receipt_uid=d.receipt_uid)) FROM receipt_documents d LEFT JOIN receipt_sync r ON r.receipt_uid=d.receipt_uid
                 JOIN sales s ON s.id=d.sale_id
                 WHERE s.id=@id AND (s.cashier_id=@user OR @all=1) ORDER BY d.refund_id",
                 "@id", saleId, "@user", actor.Id, "@all", Permissions.Has(actor, Permission.ViewAllSales) ? 1 : 0))
@@ -46,7 +50,7 @@ namespace Notikikassa.Data
                         "acked" => "Ожидает подтверждения документа",
                         _ => "Чек сохранён локально"
                     };
-                    result.Add(new Document { Status = status, Uid = (string)doc["receipt_uid"], Text = Render(doc) });
+                    result.Add(new Document { CanIssue = reader.GetInt32(2) == 1 && !(bool)doc["historical"], Status = status, Uid = (string)doc["receipt_uid"], Text = Render(doc) });
                 }
             return result;
         }
@@ -57,6 +61,7 @@ namespace Notikikassa.Data
                 throw new ValidationException("Обновите кассу для просмотра чека.");
             var text = new StringBuilder(preview ? "ПРОСМОТР · " : "");
             text.Append(doc["refund_uid"] == null ? "Продажа " : "Возврат ").AppendLine((string)doc["number"]);
+            if (doc["original_number"] != null) text.Append("Исходный чек ").AppendLine((string)doc["original_number"]);
             text.Append("Продажа ").AppendLine((string)doc["sale_number"]);
             text.AppendLine(Db.ParseIso((string)doc["occurred_at"]).ToLocalTime().ToString("dd.MM.yyyy HH:mm"));
             if ((bool)doc["historical"]) text.AppendLine("Восстановлено из истории");
@@ -65,7 +70,7 @@ namespace Notikikassa.Data
             foreach (var item in doc["items"])
             {
                 text.AppendLine().AppendLine((string)item["name"]);
-                foreach (var field in new[] { "sku", "inventory_code", "serial_number" })
+                foreach (var field in new[] { "sku", "barcode", "category", "inventory_code", "serial_number" })
                     if (!string.IsNullOrWhiteSpace((string)item[field])) text.AppendLine((string)item[field]);
                 text.Append((int)item["quantity"]).Append(" шт.");
                 if (item["unit_price"] != null) text.Append(" × ").Append(new Money((long)item["unit_price"]));

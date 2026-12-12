@@ -86,6 +86,8 @@ namespace Notikikassa.Desktop.ViewModels
         public PeriodOption Period { get => _period; set { if (Set(ref _period, value)) { Raise("CustomVisibility"); if (value?.Make != null) Reload(); } } }
         public DateTime? From { get => _from; set { if (Set(ref _from, value)) Reload(); } }
         public DateTime? To { get => _to; set { if (Set(ref _to, value)) Reload(); } }
+        private string _receiptQuery;
+        public string ReceiptQuery { get => _receiptQuery; set { if (Set(ref _receiptQuery, value)) Reload(); } }
         public User CashierFilter { get => _cashierFilter; set { if (Set(ref _cashierFilter, value)) Reload(); } }
         public Category CategoryFilter { get => _categoryFilter; set { if (Set(ref _categoryFilter, value)) Reload(); } }
         public CatalogItem ItemFilter { get => _itemFilter; set { if (Set(ref _itemFilter, value)) Reload(); } }
@@ -104,6 +106,9 @@ namespace Notikikassa.Desktop.ViewModels
         public string RefundsText => _details == null ? "" : string.Join("\n", _details.Refunds.Select(r =>
             $"Возврат {r.CreatedAt.ToLocalTime():dd.MM.yyyy HH:mm}: {r.Amount} — {r.Reason}"));
 
+        public RelayCommand ActivateReceipts { get; }
+        public ParamCommand Original58 { get; }
+        public ParamCommand Original80 { get; }
         public ParamCommand Pdf58 { get; }
         public ParamCommand Pdf80 { get; }
         public ParamCommand Print58 { get; }
@@ -117,12 +122,21 @@ namespace Notikikassa.Desktop.ViewModels
         public SalesHistoryViewModel(AppServices ctx, User user)
         {
             _ctx = ctx; _user = user;
+            ActivateReceipts = new RelayCommand(() =>
+            {
+                if (MessageBox.Show("Подтвердите проверку истории выдачи. Все прежние документы навсегда останутся копиями. Разрешить оригиналы только для будущих операций?", "Новое поколение чеков", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                try { ctx.Receipts.ActivateFutureOriginals(user); Reload(); MessageBox.Show("Оригиналы разрешены для новых операций."); }
+                catch (Exception) { MessageBox.Show("Не удалось включить оригиналы. Проверьте TPM, сверку кассы и передачу истории в CRM."); }
+            }, () => IsOwner);
+            Original58 = new ParamCommand(p => { ReceiptOutput.Run(ctx, user, (Data.ReceiptPreview.Document)p, 58, false, true); Reload(); });
+            Original80 = new ParamCommand(p => { ReceiptOutput.Run(ctx, user, (Data.ReceiptPreview.Document)p, 80, false, true); Reload(); });
             Pdf58 = new ParamCommand(p => ReceiptOutput.Run(ctx, user, (Data.ReceiptPreview.Document)p, 58, true));
             Pdf80 = new ParamCommand(p => ReceiptOutput.Run(ctx, user, (Data.ReceiptPreview.Document)p, 80, true));
             Print58 = new ParamCommand(p => ReceiptOutput.Run(ctx, user, (Data.ReceiptPreview.Document)p, 58, false));
             Print80 = new ParamCommand(p => ReceiptOutput.Run(ctx, user, (Data.ReceiptPreview.Document)p, 80, false));
             ResetCommand = new RelayCommand(() =>
             {
+                _receiptQuery = null; Raise("ReceiptQuery");
                 _cashierFilter = null; _categoryFilter = null; _itemFilter = null;
                 Raise("CashierFilter"); Raise("CategoryFilter"); Raise("ItemFilter"); Reload();
             });
@@ -140,7 +154,7 @@ namespace Notikikassa.Desktop.ViewModels
         {
             try
             {
-                var f = new SaleFilter { CashierId = _cashierFilter?.Id, CategoryId = _categoryFilter?.Id, CatalogItemId = _itemFilter?.Id };
+                var f = new SaleFilter { ReceiptQuery = _receiptQuery, CashierId = _cashierFilter?.Id, CategoryId = _categoryFilter?.Id, CatalogItemId = _itemFilter?.Id };
                 if (_period?.Make != null) f.Range = _period.Make(DateTime.Now);
                 else if (_from.HasValue && _to.HasValue) f.Range = DateRange.Custom(_from.Value, _to.Value);
                 else { Error = "Выберите даты начала и конца периода."; return; }

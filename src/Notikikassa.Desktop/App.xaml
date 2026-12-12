@@ -404,6 +404,7 @@
               <TextBlock Style="{StaticResource Err}" Text="{Binding Error}" FontSize="13"/>
               <TextBlock Text="{Binding StockWarning}" Foreground="DarkOrange" FontSize="13" TextWrapping="Wrap" Visibility="{Binding StockWarningVisibility}"/>
               <TextBlock Text="{Binding LastSale}" Foreground="{StaticResource SuccessBrush}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="13"/>
+              <Button Content="Чек последней продажи" Command="{Binding OpenLastReceipt}" Margin="0,4"/>
               <Button Style="{StaticResource DangerButton}" Content="Завершить продажу" Command="{Binding CompleteCommand}" FontSize="20" FontWeight="Bold" Padding="12,11" Margin="0,6,0,0"/>
             </StackPanel>
           </Grid>
@@ -631,6 +632,8 @@
             <ComboBox Width="170" FontSize="16" Margin="0,0,8,8" ItemsSource="{Binding Cashiers}" DisplayMemberPath="Name" SelectedItem="{Binding CashierFilter}" Visibility="{Binding OwnerVisibility}" ToolTip="Кассир"/>
             <ComboBox Width="170" FontSize="16" Margin="0,0,8,8" ItemsSource="{Binding Categories}" DisplayMemberPath="Name" SelectedItem="{Binding CategoryFilter}" ToolTip="Категория"/>
             <ComboBox Width="200" FontSize="16" Margin="0,0,8,8" ItemsSource="{Binding Items}" DisplayMemberPath="Name" SelectedItem="{Binding ItemFilter}" ToolTip="Товар"/>
+            <TextBlock Text="Номер чека, продажи или экземпляра" VerticalAlignment="Center" Margin="0,0,6,8"/>
+            <TextBox Width="210" Margin="0,0,8,8" MaxLength="120" Text="{Binding ReceiptQuery, UpdateSourceTrigger=PropertyChanged, Delay=350}" ToolTip="Также UID продажи, касса или филиал"/>
             <Button Style="{StaticResource OutlineButton}" Content="Сбросить фильтры" Command="{Binding ResetCommand}" Margin="0,0,0,8"/>
           </WrapPanel>
           <TextBlock DockPanel.Dock="Top" Text="{Binding SummaryText}" FontWeight="Bold" Margin="0,0,0,4"/>
@@ -673,6 +676,7 @@
                 </Border>
               </DataTemplate></ItemsControl.ItemTemplate>
             </ItemsControl>
+            <Button Content="Настроить оригиналы для будущих продаж" Command="{Binding ActivateReceipts}" Visibility="{Binding OwnerVisibility}" Margin="0,4"/>
             <ItemsControl ItemsSource="{Binding ReceiptTexts}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
@@ -685,7 +689,9 @@
                           <Button Content="Сохранить PDF · 58 мм" Command="{Binding DataContext.Pdf58, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" Margin="2"/>
                           <Button Content="Сохранить PDF · 80 мм" Command="{Binding DataContext.Pdf80, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" Margin="2"/>
                           <Button Content="Печать копии · 58 мм" Command="{Binding DataContext.Print58, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" Margin="2"/>
+                          <Button IsEnabled="{Binding CanIssue}" Content="Оригинал · 58 мм" Command="{Binding DataContext.Original58, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" Margin="2"/>
                           <Button Content="Печать копии · 80 мм" Command="{Binding DataContext.Print80, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" Margin="2"/>
+                          <Button IsEnabled="{Binding CanIssue}" Content="Оригинал · 80 мм" Command="{Binding DataContext.Original80, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" Margin="2"/>
                         </WrapPanel>
                       </StackPanel>
                     </Border>
