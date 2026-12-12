@@ -328,6 +328,29 @@ namespace Notikikassa.Data
 
         private void ReplaceDatabase(string newDb)
         {
+            var liveDevice = "";
+            var liveDatabase = "";
+            if (File.Exists(_paths.DbFile))
+            {
+                try
+                {
+                    using (var live = _db.Open())
+                    {
+                        if (Sql.Scalar(live, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='app_meta'") != 0)
+                        {
+                            liveDevice = Meta(live, "crm_device_public_id");
+                            liveDatabase = Meta(live, "database_id");
+                        }
+                    }
+                }
+
+                catch (SQLiteException ex) when (ex.ResultCode == SQLiteErrorCode.Corrupt || ex.ResultCode == SQLiteErrorCode.NotADb)
+                {
+                    // При аварийном восстановлении остаются внешний device.key и привязка архива.
+                    // Нечитаемую базу уже сохранили рядом с её WAL.
+                }
+            }
+
             // 1) Сливаем журнал WAL текущей базы в основной файл: после замены старый -wal не должен лечь поверх новой базы,
             //    а удалять его без слияния нельзя — там могут быть последние операции (они уже есть и в страховочной копии).
             if (File.Exists(_paths.DbFile))
@@ -352,7 +375,7 @@ namespace Notikikassa.Data
             }
             SQLiteConnection.ClearAllPools();
 
-            SuspendOriginals(staged);
+            PrepareRestoreLocks(staged, liveDevice, liveDatabase);
 
             // 3) Журналы старой базы после слияния пусты; удаляем их, чтобы они не применились к новой базе.
             foreach (var suffix in new[] { "-wal", "-shm" }) { var f = _paths.DbFile + suffix; if (File.Exists(f)) File.Delete(f); }
@@ -395,13 +418,16 @@ namespace Notikikassa.Data
         private void CompleteStaged()
         {
             if (!HasValidStagedDatabase()) throw new ValidationException("Подготовленная база не найдена или повреждена.");
-            SuspendOriginals(StagedDbFile);
+            PrepareRestoreLocks(StagedDbFile, "", "");
             File.Move(StagedDbFile, _paths.DbFile);
         }
 
         // Записываем запрет до замены, независимо от регистрации и последующей записи аудита.
         // Перемещается только основной файл, поэтому изменения нельзя оставлять в WAL.
-        private static void SuspendOriginals(string staged)
+        private static string Meta(SQLiteConnection c, string key) =>
+            Sql.Text(c, "SELECT value FROM app_meta WHERE key=@key", "@key", key);
+
+        private void PrepareRestoreLocks(string staged, string liveDevice, string liveDatabase)
         {
             var options = new SQLiteConnectionStringBuilder { DataSource = staged, FailIfMissing = true, Pooling = false };
             using (var c = new SQLiteConnection(options.ConnectionString))
@@ -410,18 +436,29 @@ namespace Notikikassa.Data
                 using (var cmd = c.CreateCommand())
                 {
                     cmd.CommandText = "SELECT COALESCE(MAX(version),0) FROM schema_version";
-                    // Миграция 016 сама создаст флаг со значением 1 для старых архивов.
-                    if (Convert.ToInt64(cmd.ExecuteScalar()) < 16) return;
+                    var version = Convert.ToInt64(cmd.ExecuteScalar());
+                    var device = version >= 7 ? Meta(c, "crm_device_public_id") : "";
+                    // Старый архив без привязки нельзя активировать как автономную кассу.
+                    if ((liveDevice != "" && (device != liveDevice || liveDatabase != Meta(c, "database_id"))) ||
+                        (device == "" && File.Exists(_paths.DeviceKeyFile)))
+                        throw new ValidationException("Привязка кассы в копии отсутствует или отличается. Требуется перепривязка владельцем.");
+
+                    // До 016 оригиналы блокирует сама миграция. Сверка нужна и старым подключённым кассам.
+                    if (version < 16 && device == "") return;
                     cmd.CommandText = "PRAGMA journal_mode=DELETE";
                     if (!string.Equals(Convert.ToString(cmd.ExecuteScalar()), "delete", StringComparison.OrdinalIgnoreCase))
                         throw new InvalidOperationException("Не удалось подготовить журнал восстановленной базы.");
                     cmd.CommandText = "PRAGMA synchronous=FULL";
                     cmd.ExecuteNonQuery();
-                    cmd.CommandText = "INSERT INTO app_meta(key,value) VALUES('receipt_originals_suspended','1') ON CONFLICT(key) DO UPDATE SET value='1'";
-                    cmd.ExecuteNonQuery();
-                    cmd.CommandText = "SELECT value FROM app_meta WHERE key='receipt_originals_suspended'";
-                    if (Convert.ToString(cmd.ExecuteScalar()) != "1")
-                        throw new InvalidOperationException("Не удалось запретить печать оригиналов в восстановленной базе.");
+                    var locks = new List<string>();
+                    if (version >= 16) locks.Add("receipt_originals_suspended");
+                    if (device != "") locks.Add("reconcile_required");
+                    foreach (var key in locks)
+                        using (var write = Sql.Cmd(c, "INSERT INTO app_meta(key,value) VALUES(@key,'1') ON CONFLICT(key) DO UPDATE SET value='1'", "@key", key))
+                            write.ExecuteNonQuery();
+                    foreach (var key in locks)
+                        if (Meta(c, key) != "1")
+                            throw new InvalidOperationException("Не удалось установить блокировку восстановления: " + key);
                 }
             }
         }
@@ -435,22 +472,6 @@ namespace Notikikassa.Data
                 cmd.CommandText = "INSERT INTO audit_log(user_id,action,entity_type,entity_id,created_at) VALUES(NULL,'backup_restored','backup',NULL,@c)";
                 cmd.Parameters.AddWithValue("@c", Db.Iso(_clock.UtcNow));
                 cmd.ExecuteNonQuery();
-            }
-            // Касса, подключённая к CRM: восстановленная копия может не содержать операций, уже принятых CRM. До сверки с CRM
-            // денежные операции запрещены (решение Р19, план 6.7); если сверять нечего, флаг снимется при первом обмене.
-            using (var c = _db.Open())
-            using (var cmd = c.CreateCommand())
-            {
-                cmd.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='app_meta'";
-                if (Convert.ToInt64(cmd.ExecuteScalar()) == 1)
-                {
-                    cmd.CommandText = "SELECT COALESCE((SELECT value FROM app_meta WHERE key='crm_device_public_id'),'')";
-                    if ((string)cmd.ExecuteScalar() != "")
-                    {
-                        cmd.CommandText = "INSERT INTO app_meta(key,value) VALUES('reconcile_required','1') ON CONFLICT(key) DO UPDATE SET value='1'";
-                        cmd.ExecuteNonQuery();
-                    }
-                }
             }
             SQLiteConnection.ClearAllPools();
         }
