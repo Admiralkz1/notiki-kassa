@@ -95,6 +95,7 @@ namespace Notikikassa.Desktop.ViewModels
         public string SummaryText => $"Продаж: {Rows.Count}, сумма: {new Money(Rows.Sum(r => r.S.Total.Minor))}";
 
         public SaleRow Selected { get => _selected; set { if (Set(ref _selected, value)) LoadDetails(); } }
+        public ObservableCollection<string> ReceiptTexts { get; } = new ObservableCollection<string>();
         public string DetailsHeader => _details == null ? "" :
             $"{_details.Sale.SaleNumber} · {_details.Sale.CreatedAt.ToLocalTime():dd.MM.yyyy HH:mm} · кассир: {_details.CashierName} · {PaymentText.Of(_details.Sale.PaymentMethod)}";
         public string DetailsTotal => _details == null ? "" :
@@ -149,13 +150,18 @@ namespace Notikikassa.Desktop.ViewModels
 
         private void LoadDetails()
         {
-            _details = null; Lines.Clear();
+            _details = null; Lines.Clear(); ReceiptTexts.Clear();
             if (_selected != null)
             {
                 try
                 {
                     _details = _ctx.SaleQuery.GetDetails(_user, _selected.S.Id);
                     foreach (var l in _details.Lines) Lines.Add(new RefundLineViewModel(l));
+                    try
+                    {
+                        foreach (var text in _ctx.Receipts.ForSale(_user, _selected.S.Id)) ReceiptTexts.Add(text);
+                    }
+                    catch (Exception) { Error = "Не удалось открыть сохранённый чек. Продажа сохранена."; }
                 }
                 catch (ValidationException ex) { Error = ex.Message; }
             }

@@ -101,6 +101,12 @@ namespace Notikikassa.Data.Tests
                 new HistoryBackfill(e.T.Db).Run();
                 Assert.Equal("2", e.Scalar("SELECT count(*) FROM receipt_documents"));
                 Assert.Equal(original, e.Scalar(sql));
+                var preview = new ReceiptPreview(e.T.Db);
+                Assert.Equal(2, preview.ForSale(e.Owner, sale.Id).Count);
+                Assert.Contains("Мышь", preview.ForSale(e.Cashier, sale.Id)[0]);
+                Assert.DoesNotContain(sale.Uid, preview.ForSale(e.Owner, sale.Id)[0]);
+                var stranger = new User { Id = 9999, Role = e.Cashier.Role, IsActive = true };
+                Assert.Empty(preview.ForSale(stranger, sale.Id));
                 Assert.Throws<SQLiteException>(() => e.Exec("UPDATE receipt_documents SET number='changed'"));
                 Assert.Throws<SQLiteException>(() => e.Exec("DELETE FROM receipt_documents"));
             }

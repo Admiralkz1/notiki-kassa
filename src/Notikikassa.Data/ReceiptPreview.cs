@@ -1,0 +1,66 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using Notikikassa.Core;
+using Notikikassa.Core.Domain;
+using Notikikassa.Core.Security;
+using Notikikassa.Core.Services;
+
+namespace Notikikassa.Data
+{
+    public sealed class ReceiptPreview
+    {
+        private readonly Db _db;
+        public ReceiptPreview(Db db) { _db = db; }
+
+        public IList<string> ForSale(User actor, long saleId)
+        {
+            Permissions.Require(actor, Permission.ViewOwnSales);
+            var result = new List<string>();
+            using (var c = _db.Open())
+            using (var cmd = Sql.Cmd(c, @"SELECT d.snapshot_json FROM receipt_documents d
+                JOIN sales s ON s.id=d.sale_id
+                WHERE s.id=@id AND (s.cashier_id=@user OR @all=1) ORDER BY d.refund_id",
+                "@id", saleId, "@user", actor.Id, "@all", Permissions.Has(actor, Permission.ViewAllSales) ? 1 : 0))
+            using (var reader = cmd.ExecuteReader())
+                while (reader.Read())
+                {
+                    using var json = new JsonTextReader(new System.IO.StringReader(reader.GetString(0))) { DateParseHandling = DateParseHandling.None };
+                    result.Add(Render(JObject.Load(json)));
+                }
+            return result;
+        }
+
+        private static string Render(JObject doc)
+        {
+            if ((int)doc["template_version"] != 1 || (int)doc["version"] != 1)
+                throw new ValidationException("Обновите кассу для просмотра чека.");
+            var text = new StringBuilder("ПРОСМОТР · ");
+            text.Append(doc["refund_uid"] == null ? "Продажа " : "Возврат ").AppendLine((string)doc["number"]);
+            text.Append("Продажа ").AppendLine((string)doc["sale_number"]);
+            text.AppendLine(Db.ParseIso((string)doc["occurred_at"]).ToLocalTime().ToString("dd.MM.yyyy HH:mm"));
+            if ((bool)doc["historical"]) text.AppendLine("Восстановлено из истории");
+            foreach (var field in new[] { "branch_name", "terminal_code", "operator_name" })
+                if (!string.IsNullOrWhiteSpace((string)doc[field])) text.AppendLine((string)doc[field]);
+            foreach (var item in doc["items"])
+            {
+                text.AppendLine().AppendLine((string)item["name"]);
+                foreach (var field in new[] { "sku", "inventory_code", "serial_number" })
+                    if (!string.IsNullOrWhiteSpace((string)item[field])) text.AppendLine((string)item[field]);
+                text.Append((int)item["quantity"]).Append(" шт.");
+                if (item["unit_price"] != null) text.Append(" × ").Append(new Money((long)item["unit_price"]));
+                text.Append(" · ").AppendLine(new Money((long)item["line_total"]).ToString());
+                if ((long?)item["discount"] > 0) text.Append("Скидка ").AppendLine(new Money((long)item["discount"]).ToString());
+            }
+            if ((long?)doc["discount"] > 0)
+            {
+                text.Append("До скидки ").AppendLine(new Money((long)doc["subtotal"]).ToString());
+                text.Append("Скидка всего ").AppendLine(new Money((long)doc["discount"]).ToString());
+            }
+            text.AppendLine().Append("Итого ").Append(new Money((long)doc["total"])).Append(" · ").AppendLine((string)doc["payment_method"]);
+            return text.Append("Внутренний документ Notiki. Не подтверждает фискализацию.").ToString();
+        }
+    }
+}
