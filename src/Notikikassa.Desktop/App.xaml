@@ -404,6 +404,7 @@
               <TextBlock Style="{StaticResource Err}" Text="{Binding Error}" FontSize="13"/>
               <TextBlock Text="{Binding StockWarning}" Foreground="DarkOrange" FontSize="13" TextWrapping="Wrap" Visibility="{Binding StockWarningVisibility}"/>
               <TextBlock Text="{Binding LastSale}" Foreground="{StaticResource SuccessBrush}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="13"/>
+              <Button Content="Чек последней продажи" Command="{Binding OpenLastReceipt}" Margin="0,4"/>
               <Button Style="{StaticResource DangerButton}" Content="Завершить продажу" Command="{Binding CompleteCommand}" FontSize="20" FontWeight="Bold" Padding="12,11" Margin="0,6,0,0"/>
             </StackPanel>
           </Grid>
@@ -673,6 +674,7 @@
                 </Border>
               </DataTemplate></ItemsControl.ItemTemplate>
             </ItemsControl>
+            <Button Content="Настроить оригиналы для будущих продаж" Command="{Binding ActivateReceipts}" Visibility="{Binding OwnerVisibility}" Margin="0,4"/>
             <ItemsControl ItemsSource="{Binding ReceiptTexts}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
@@ -685,7 +687,9 @@
                           <Button Content="Сохранить PDF · 58 мм" Command="{Binding DataContext.Pdf58, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" Margin="2"/>
                           <Button Content="Сохранить PDF · 80 мм" Command="{Binding DataContext.Pdf80, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" Margin="2"/>
                           <Button Content="Печать копии · 58 мм" Command="{Binding DataContext.Print58, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" Margin="2"/>
+                          <Button IsEnabled="{Binding CanIssue}" Content="Оригинал · 58 мм" Command="{Binding DataContext.Original58, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" Margin="2"/>
                           <Button Content="Печать копии · 80 мм" Command="{Binding DataContext.Print80, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" Margin="2"/>
+                          <Button IsEnabled="{Binding CanIssue}" Content="Оригинал · 80 мм" Command="{Binding DataContext.Original80, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" Margin="2"/>
                         </WrapPanel>
                       </StackPanel>
                     </Border>

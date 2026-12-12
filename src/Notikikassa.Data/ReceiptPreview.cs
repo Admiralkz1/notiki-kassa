@@ -20,6 +20,7 @@ namespace Notikikassa.Data
         public sealed class Document
         {
             public string Uid { get; internal set; }
+            public bool CanIssue { get; internal set; }
             public string Status { get; internal set; }
             public string Text { get; internal set; }
         }
@@ -29,7 +30,10 @@ namespace Notikikassa.Data
             Permissions.Require(actor, Permission.ViewOwnSales);
             var result = new List<Document>();
             using (var c = _db.Open())
-            using (var cmd = Sql.Cmd(c, @"SELECT d.snapshot_json,r.state FROM receipt_documents d LEFT JOIN receipt_sync r ON r.receipt_uid=d.receipt_uid
+            using (var cmd = Sql.Cmd(c, @"SELECT d.snapshot_json,r.state, EXISTS(SELECT 1 FROM receipt_epochs e
+                WHERE e.receipt_uid=d.receipt_uid AND e.epoch=(SELECT value FROM app_meta WHERE key='receipt_epoch')
+                AND (SELECT value FROM app_meta WHERE key='receipt_originals_suspended')='0'
+                AND NOT EXISTS(SELECT 1 FROM receipt_original_claims x WHERE x.receipt_uid=d.receipt_uid)) FROM receipt_documents d LEFT JOIN receipt_sync r ON r.receipt_uid=d.receipt_uid
                 JOIN sales s ON s.id=d.sale_id
                 WHERE s.id=@id AND (s.cashier_id=@user OR @all=1) ORDER BY d.refund_id",
                 "@id", saleId, "@user", actor.Id, "@all", Permissions.Has(actor, Permission.ViewAllSales) ? 1 : 0))
@@ -46,7 +50,7 @@ namespace Notikikassa.Data
                         "acked" => "Ожидает подтверждения документа",
                         _ => "Чек сохранён локально"
                     };
-                    result.Add(new Document { Status = status, Uid = (string)doc["receipt_uid"], Text = Render(doc) });
+                    result.Add(new Document { CanIssue = reader.GetInt32(2) == 1 && !(bool)doc["historical"], Status = status, Uid = (string)doc["receipt_uid"], Text = Render(doc) });
                 }
             return result;
         }

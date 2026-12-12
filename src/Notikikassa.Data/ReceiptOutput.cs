@@ -9,13 +9,24 @@ namespace Notikikassa.Data
 {
     public sealed partial class ReceiptPreview
     {
+        public void ActivateFutureOriginals(User owner) => OriginalLedger.Activate(_db, owner);
+
+        public string OutputOriginal(User actor, string uid, Guid request, Guid installation, int width, Action<string> submit)
+        {
+            lock (OriginalLedger.Gate) return Output(actor, uid, request, installation, width, false, true, submit);
+        }
+
         // Callback receives a freshly authorized snapshot after commit, once per request.
         public string OutputCopy(User actor, string uid, Guid request, Guid installation, int width, bool pdf, Action<string> submit)
+            => Output(actor, uid, request, installation, width, pdf, false, submit);
+
+        private string Output(User actor, string uid, Guid request, Guid installation, int width, bool pdf, bool original, Action<string> submit)
         {
+            Action commitExternal = null;
             if (submit == null || width != 58 && width != 80 || installation == Guid.Empty || request.ToString("D")[14] != '4')
                 throw new ArgumentException();
             var id = request.ToString("D");
-            var kind = pdf ? "pdf" : "copy";
+            var kind = original ? "original" : pdf ? "pdf" : "copy";
             string text;
             using (var c = _db.Open())
             using (var tx = c.BeginTransaction(System.Data.IsolationLevel.Serializable))
@@ -40,15 +51,20 @@ namespace Notikikassa.Data
                 }
                 using var reader = new Newtonsoft.Json.JsonTextReader(new System.IO.StringReader(snapshot))
                     { DateParseHandling = Newtonsoft.Json.DateParseHandling.None };
-                text = Render(Newtonsoft.Json.Linq.JObject.Load(reader), false);
+                var doc = Newtonsoft.Json.Linq.JObject.Load(reader);
+                if (original && (bool)doc["historical"]) throw new InvalidOperationException("Исторический чек доступен только как копия.");
+                text = Render(doc, false);
                 using (var cmd = Sql.Cmd(c, @"INSERT INTO receipt_print_requests
                     (request_uid,receipt_uid,actor_uid,installation_uid,issuer,channel,width_mm,requested_at,intent_hash,kind)
                     VALUES(@i,@u,@a,@d,'kassa',@c,@w,@t,@h,@k)", "@i", id, "@u", uid, "@a", current.Uid,
                     "@d", installation.ToString("D"), "@c", pdf ? "pdf" : "wpf", "@w", width,
                     "@t", Db.Iso(DateTime.UtcNow), "@h", hash, "@k", kind)) cmd.ExecuteNonQuery();
+                if (original) commitExternal = OriginalLedger.Reserve(_db, c, uid, id, installation);
                 Queue(c, id, "requested");
                 tx.Commit();
             }
+            try { commitExternal?.Invoke(); }
+            catch { Finish(id, "failed", "binding_error"); throw; }
             try { submit(text); }
             catch (OperationCanceledException) { Finish(id, "cancelled", null); throw; }
             catch { Finish(id, "failed", pdf ? "file_error" : "driver_error"); throw; }

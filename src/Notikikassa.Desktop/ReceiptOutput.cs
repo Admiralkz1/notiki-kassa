@@ -44,7 +44,37 @@ namespace Notikikassa.Desktop
             return Guid.Parse(File.ReadAllText(file));
         }
 
-        public static void Run(AppServices ctx, User actor, ReceiptPreview.Document doc, int mm, bool pdf)
+        public static void ShowSale(AppServices ctx, User user, long saleId)
+        {
+            var doc = ctx.Receipts.Documents(user, saleId)[0];
+            var window = new Window { Title = "Чек продажи", Width = 460, Height = 580, Owner = Application.Current.MainWindow,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner };
+            var panel = new DockPanel { Margin = new Thickness(16) };
+            var controls = new WrapPanel();
+            DockPanel.SetDock(controls, Dock.Bottom);
+            panel.Children.Add(controls);
+            panel.Children.Add(new ScrollViewer { Content = new TextBlock { Text = doc.Text, TextWrapping = TextWrapping.Wrap } });
+            foreach (var width in new[] { 58, 80 })
+            {
+                void Add(string title, bool pdf, bool original)
+                {
+                    var button = new Button { Content = title + " · " + width + " мм", Margin = new Thickness(3) };
+                    button.Click += (sender, args) =>
+                    {
+                        Run(ctx, user, doc, width, pdf, original);
+                        if (original) window.Close();
+                    };
+                    controls.Children.Add(button);
+                }
+                Add("PDF", true, false);
+                Add("Копия", false, false);
+                if (doc.CanIssue) Add("Оригинал", false, true);
+            }
+            window.Content = panel;
+            window.ShowDialog();
+        }
+
+        public static void Run(AppServices ctx, User actor, ReceiptPreview.Document doc, int mm, bool pdf, bool original = false)
         {
             try
             {
@@ -59,9 +89,10 @@ namespace Notikikassa.Desktop
                 {
                     var dialog = new PrintDialog();
                     if (dialog.ShowDialog() != true) return;
-                    send = text => Print(dialog, text, mm);
+                    send = text => Print(dialog, text, mm, original);
                 }
-                ctx.Receipts.OutputCopy(actor, doc.Uid, Guid.NewGuid(), Installation(ctx), mm, pdf, send);
+                if (original) ctx.Receipts.OutputOriginal(actor, doc.Uid, Guid.NewGuid(), Installation(ctx), mm, send);
+                else ctx.Receipts.OutputCopy(actor, doc.Uid, Guid.NewGuid(), Installation(ctx), mm, pdf, send);
             }
             catch (OperationCanceledException) { }
             catch (Exception)
@@ -128,7 +159,7 @@ namespace Notikikassa.Desktop
             finally { if (File.Exists(tmp)) File.Delete(tmp); }
         }
 
-        private static void Print(PrintDialog dialog, string text, int mm)
+        private static void Print(PrintDialog dialog, string text, int mm, bool original)
         {
             var area = dialog.PrintQueue.GetPrintCapabilities(dialog.PrintTicket).PageImageableArea;
             var width = Math.Min(mm * 96 / 25.4, area.ExtentWidth);
@@ -146,7 +177,7 @@ namespace Notikikassa.Desktop
                 var panel = new StackPanel();
                 FixedPage.SetLeft(panel, area.OriginWidth + 8);
                 FixedPage.SetTop(panel, area.OriginHeight + 6);
-                panel.Children.Add(new TextBlock { Text = "КОПИЯ", FontSize = 12, Height = 20 });
+                panel.Children.Add(new TextBlock { Text = original ? "ОРИГИНАЛ" : "КОПИЯ", FontSize = 12, Height = 20 });
                 for (var i = 0; more && i < capacity; i++)
                 {
                     panel.Children.Add(new TextBlock { Text = iterator.Current, FontFamily = font.FontFamily, FontSize = 12, Height = 18 });
@@ -157,7 +188,7 @@ namespace Notikikassa.Desktop
                 ((IAddChild)content).AddChild(page);
                 document.Pages.Add(content);
             }
-            dialog.PrintDocument(document.DocumentPaginator, "Notiki — копия");
+            dialog.PrintDocument(document.DocumentPaginator, original ? "Notiki — оригинал" : "Notiki — копия");
         }
     }
 }

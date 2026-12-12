@@ -104,6 +104,9 @@ namespace Notikikassa.Desktop.ViewModels
         public string RefundsText => _details == null ? "" : string.Join("\n", _details.Refunds.Select(r =>
             $"Возврат {r.CreatedAt.ToLocalTime():dd.MM.yyyy HH:mm}: {r.Amount} — {r.Reason}"));
 
+        public RelayCommand ActivateReceipts { get; }
+        public ParamCommand Original58 { get; }
+        public ParamCommand Original80 { get; }
         public ParamCommand Pdf58 { get; }
         public ParamCommand Pdf80 { get; }
         public ParamCommand Print58 { get; }
@@ -117,6 +120,14 @@ namespace Notikikassa.Desktop.ViewModels
         public SalesHistoryViewModel(AppServices ctx, User user)
         {
             _ctx = ctx; _user = user;
+            ActivateReceipts = new RelayCommand(() =>
+            {
+                if (MessageBox.Show("Подтвердите проверку истории выдачи. Все прежние документы навсегда останутся копиями. Разрешить оригиналы только для будущих операций?", "Новое поколение чеков", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                try { ctx.Receipts.ActivateFutureOriginals(user); Reload(); MessageBox.Show("Оригиналы разрешены для новых операций."); }
+                catch (Exception) { MessageBox.Show("Не удалось включить оригиналы. Проверьте TPM, сверку кассы и передачу истории в CRM."); }
+            }, () => IsOwner);
+            Original58 = new ParamCommand(p => { ReceiptOutput.Run(ctx, user, (Data.ReceiptPreview.Document)p, 58, false, true); Reload(); });
+            Original80 = new ParamCommand(p => { ReceiptOutput.Run(ctx, user, (Data.ReceiptPreview.Document)p, 80, false, true); Reload(); });
             Pdf58 = new ParamCommand(p => ReceiptOutput.Run(ctx, user, (Data.ReceiptPreview.Document)p, 58, true));
             Pdf80 = new ParamCommand(p => ReceiptOutput.Run(ctx, user, (Data.ReceiptPreview.Document)p, 80, true));
             Print58 = new ParamCommand(p => ReceiptOutput.Run(ctx, user, (Data.ReceiptPreview.Document)p, 58, false));

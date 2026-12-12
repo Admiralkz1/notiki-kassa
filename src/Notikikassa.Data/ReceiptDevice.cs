@@ -49,13 +49,14 @@ namespace Notikikassa.Data
         public ReceiptDevice(AppMetaRepository meta, IKeys keys = null)
         {
             _meta = meta;
-            _keys = keys ?? new PlatformKeys();
+            _keys = keys ?? meta.Database.DeviceKeys ?? new PlatformKeys();
         }
 
         public bool OnStartup(bool newDatabase)
         {
-            if (_meta.Get("receipt_originals_suspended") != "1")
-                _meta.Set("receipt_originals_suspended", "1"); // до реализации защищённого журнала
+            using (var c = _meta.Database.Open())
+                if (_meta.Get("receipt_originals_suspended") != "1" && !OriginalLedger.Ready(_meta.Database, c))
+                    _meta.Set("receipt_originals_suspended", "1");
             if (newDatabase && string.IsNullOrEmpty(_meta.Get(Binding)))
             {
                 var uid = Guid.NewGuid().ToString("N");
@@ -64,6 +65,17 @@ namespace Notikikassa.Data
                     _meta.Set(Binding, uid + ":1:" + fingerprint);
             }
             return MatchesDevice();
+        }
+
+        // Only invoked after explicit owner action. Existing documents remain copy-only.
+        internal void BindNewGeneration(System.Data.SQLite.SQLiteConnection c)
+        {
+            var uid = Guid.NewGuid().ToString("N");
+            var proof = Proof(uid, true);
+            if (string.IsNullOrEmpty(proof)) throw new InvalidOperationException("Требуется доступный TPM.");
+            using var cmd = Sql.Cmd(c, "INSERT INTO app_meta VALUES(@k,@v) ON CONFLICT(key) DO UPDATE SET value=@v",
+                "@k", Binding, "@v", uid + ":1:" + proof);
+            cmd.ExecuteNonQuery();
         }
 
         public bool MatchesDevice()

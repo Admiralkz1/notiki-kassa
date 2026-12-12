@@ -15,6 +15,7 @@ namespace Notikikassa.Data
         public const string BranchNameKey = "branch_name";
 
         private readonly Db _db;
+        internal Db Database => _db;
         public AppMetaRepository(Db db) { _db = db; }
 
         public string Get(string key)

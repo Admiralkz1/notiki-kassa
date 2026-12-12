@@ -304,7 +304,11 @@ namespace Notikikassa.Data
                     }
                 }
 
-                ReplaceDatabase(newDb);
+                lock (OriginalLedger.Gate)
+                {
+                    OriginalLedger.BeforeRestore(_db);
+                    ReplaceDatabase(newDb);
+                }
                 result.DatabaseReplaced = true;
 
                 // Дальше база уже новая: любые ошибки — «восстановлено частично», а не «не выполнено».
@@ -378,6 +382,15 @@ namespace Notikikassa.Data
         }
 
         public void CompleteInterruptedRestore()
+        {
+            lock (OriginalLedger.Gate)
+            {
+                OriginalLedger.BeforeRestore(_db);
+                CompleteStaged();
+            }
+        }
+
+        private void CompleteStaged()
         {
             if (!HasValidStagedDatabase()) throw new ValidationException("Подготовленная база не найдена или повреждена.");
             File.Move(StagedDbFile, _paths.DbFile);
