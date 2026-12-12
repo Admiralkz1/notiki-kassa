@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Net;
+using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
@@ -17,7 +18,7 @@ namespace Notikikassa.Sync
     /// TLS 1.2 включается явно (на Windows 8.1 .NET 4.8 сам его не предлагает). Ответы CRM переводятся в
     /// SyncTransportException: подтверждённый отзыв — Revoked, всё сетевое и 5xx — Transient.
     /// </summary>
-    public class HttpSyncTransport : ISyncTransport, ICatalogPhotoTransport, ISerializedAssignmentTransport, IDisposable
+    public class HttpSyncTransport : IReceiptTransport, ISyncTransport, ICatalogPhotoTransport, ISerializedAssignmentTransport, IDisposable
     {
         private readonly HttpClient _http;
 
@@ -28,7 +29,7 @@ namespace Notikikassa.Sync
 
         public HttpSyncTransport(HttpMessageHandler handler = null, TimeSpan? timeout = null)
         {
-            _http = handler == null ? new HttpClient() : new HttpClient(handler);
+            _http = handler == null ? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) : new HttpClient(handler);
             _http.Timeout = timeout ?? TimeSpan.FromSeconds(30);
         }
 
@@ -65,6 +66,32 @@ namespace Notikikassa.Sync
             return result;
         }
 
+        public bool SupportsReceipts(SyncCredentials c)
+        {
+            var json = Send(HttpMethod.Get, c.BaseUrl, "/api/pos/v1/receipts/capabilities?database_id=" +
+                Uri.EscapeDataString(c.DatabaseId) + "&terminal_code=" + Uri.EscapeDataString(c.TerminalCode), c.Token, null);
+            return json["database_id"]?.Type == JTokenType.String && (string)json["database_id"] == c.DatabaseId
+                && json["terminal_code"]?.Type == JTokenType.String && (string)json["terminal_code"] == c.TerminalCode
+                && json["receipts"] is JArray versions && versions.Any(v => v.Type == JTokenType.Integer && v.ToString() == "1");
+        }
+
+        public string ReceiptStatus(SyncCredentials c, string[] uids) =>
+            Post(c.BaseUrl, "/api/pos/v1/receipts/status", c.Token, new JObject
+            {
+                ["database_id"] = c.DatabaseId, ["terminal_code"] = c.TerminalCode, ["receipt_uids"] = new JArray(uids)
+            }).ToString(Formatting.None);
+
+        public bool AttachReceipt(SyncCredentials c, string eventUid, string entityUid, string hash, string receipt)
+        {
+            var meta = ParseRaw(receipt);
+            var reply = Post(c.BaseUrl, "/api/pos/v1/receipts/attach", c.Token, new JObject
+            {
+                ["database_id"] = c.DatabaseId, ["terminal_code"] = c.TerminalCode, ["event_uid"] = eventUid,
+                ["entity_uid"] = entityUid, ["payload_sha256"] = hash, ["receipt"] = meta
+            });
+            return (string)reply["state"] == "attached" && JToken.DeepEquals(reply["receipt_uid"], meta["receipt_uid"]);
+        }
+
         public EventsResult SendEvents(SyncCredentials c, IList<OutboxEvent> events)
         {
             var arr = new JArray();
@@ -77,7 +104,10 @@ namespace Notikikassa.Sync
                     // Ровно та строка, что лежит в очереди: CRM проверяет SHA-256 по ней.
                     ["payload"] = e.Payload, ["payload_sha256"] = e.PayloadSha256
                 });
-            var json = Post(c.BaseUrl, "/api/pos/v1/events", c.Token, new JObject
+            var extended = events.Any(e => e.ExtendedReceipt || ParseRaw(e.Payload).Property("receipt") != null);
+            if (extended && (!events.All(e => ParseRaw(e.Payload).Property("receipt") != null) || !SupportsReceipts(c)))
+                throw new SyncTransportException(SyncFailureKind.Transient, "Чек сохранён локально, CRM не подтвердила поддержку.");
+            var json = Post(c.BaseUrl, extended ? "/api/pos/v1/receipts/events" : "/api/pos/v1/events", c.Token, new JObject
             {
                 ["database_id"] = c.DatabaseId, ["terminal_code"] = c.TerminalCode, ["app_version"] = c.AppVersion, ["schema"] = c.Schema, ["events"] = arr
             });
@@ -252,6 +282,8 @@ namespace Notikikassa.Sync
                 throw new SyncTransportException(SyncFailureKind.Refused, "Адрес CRM должен начинаться с https://.");
             using (var request = new HttpRequestMessage(method, uri))
             {
+                if (path.StartsWith("/api/pos/v1/receipts/", StringComparison.Ordinal))
+                    request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true, NoStore = true };
                 request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
                 if (token != null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                 if (body != null) request.Content = new StringContent(body, Encoding.UTF8, "application/json");

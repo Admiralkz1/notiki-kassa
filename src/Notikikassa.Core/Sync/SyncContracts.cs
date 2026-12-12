@@ -4,6 +4,13 @@ using System.Collections.Generic;
 namespace Notikikassa.Core.Sync
 {
     /// <summary>Событие из очереди sync_outbox, как оно уходит в CRM (payload — ровно сохранённая строка JSON).</summary>
+    public interface IReceiptTransport
+    {
+        bool SupportsReceipts(SyncCredentials credentials);
+        string ReceiptStatus(SyncCredentials credentials, string[] uids);
+        bool AttachReceipt(SyncCredentials credentials, string eventUid, string entityUid, string hash, string receipt);
+    }
+
     public class OutboxEvent
     {
         public long Seq { get; set; }
@@ -13,6 +20,7 @@ namespace Notikikassa.Core.Sync
         public string EntityUid { get; set; }
         public string UserUid { get; set; }
         public DateTime OccurredAt { get; set; }
+        public bool ExtendedReceipt { get; set; }
         public string Payload { get; set; }
         public string PayloadSha256 { get; set; }
         public int Attempts { get; set; }

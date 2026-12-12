@@ -679,6 +679,7 @@
                   <Expander Header="Открыть чек" Margin="0,4">
                     <Border Background="White" BorderBrush="#BBBBBB" BorderThickness="1" Padding="12">
                       <StackPanel>
+                        <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Foreground="#285475" Margin="0,0,0,8"/>
                         <TextBlock Text="{Binding Text}" TextWrapping="Wrap" Foreground="Black" FontSize="14"/>
                         <WrapPanel Margin="0,8,0,0">
                           <Button Content="Сохранить PDF · 58 мм" Command="{Binding DataContext.Pdf58, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" Margin="2"/>

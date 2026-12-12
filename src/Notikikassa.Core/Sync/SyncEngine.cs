@@ -82,6 +82,8 @@ namespace Notikikassa.Core.Sync
         private readonly IChangeFeedStore _changes; private readonly IImportSource _imports;
         private readonly ISerializedAssignmentStore _serializedAssignments;
         private readonly ICatalogPhotoExchange _photos;
+        public Action InvalidateReceipts { get; set; }
+        public Func<SyncCredentials,string> SyncReceipts { get; set; }
         private readonly RemoteCommandProcessor _commands; private readonly IReconcileStore _reconcile;
         private readonly object _gate = new object();
 
@@ -187,6 +189,11 @@ namespace Notikikassa.Core.Sync
                         var photoError = _photos.Sync(cred);
                         if (photoError != null && result.Error == null) result.Error = photoError;
                     }
+                    if (!_state.ReconcileRequired && SyncReceipts != null)
+                    {
+                        var warning = SyncReceipts(cred);
+                        if (result.Error == null) result.Error = warning;
+                    }
                     _state.LastSyncOkUtc = _clock.UtcNow;
                     _state.LastSyncError = result.Error;
                 }
@@ -218,7 +225,9 @@ namespace Notikikassa.Core.Sync
             {
                 var due = _outbox.TakeDue(_clock.UtcNow, BatchSize);
                 if (due.Count == 0) return;
+                due = due.TakeWhile(e => e.ExtendedReceipt == due[0].ExtendedReceipt).ToList();
                 EventsResult response;
+                if (due[0].ExtendedReceipt) InvalidateReceipts?.Invoke();
                 try { response = _transport.SendEvents(cred, due); }
                 catch (SyncTransportException ex) when (ex.Kind == SyncFailureKind.Transient || ex.Kind == SyncFailureKind.Refused)
                 {
@@ -233,7 +242,7 @@ namespace Notikikassa.Core.Sync
                 var stop = false;
                 foreach (var e in due)
                 {
-                    if (!byUid.TryGetValue(e.EventUid, out var r)) { Retry(e, "CRM не ответила по этому событию."); continue; }
+                    if (!byUid.TryGetValue(e.EventUid, out var r)) { if (e.ExtendedReceipt) stop = true; Retry(e, "CRM не ответила по этому событию."); continue; }
                     switch (r.Status)
                     {
                         case EventResultStatus.Accepted:
