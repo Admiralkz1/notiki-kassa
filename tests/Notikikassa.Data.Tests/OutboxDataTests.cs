@@ -88,7 +88,7 @@ namespace Notikikassa.Data.Tests
                 Assert.Equal(1350000L, (long)doc["total"]);
                 Assert.Equal(150000L, (long)doc["items"][0]["discount"]);
                 Assert.DoesNotContain("unit_cost", original);
-                Assert.DoesNotContain("350000", original);
+                Assert.DoesNotContain(JObject.Parse(original).Descendants().OfType<JValue>(), v => v.Type == JTokenType.Integer && (long)v == 350000L);
                 Assert.DoesNotContain("capability_proof", original);
                 e.Exec("UPDATE catalog_items SET name='Другое'");
                 var refund = e.Refunds.Refund(e.Owner, sale.Id, new[] { new RefundLineRequest { SaleItemId = sale.Items[0].Id, Quantity = 1 } }, "брак");
