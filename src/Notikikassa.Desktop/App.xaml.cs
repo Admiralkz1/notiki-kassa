@@ -118,7 +118,14 @@ namespace Notikikassa.Desktop
                     reconcile: new ReconcileApplier(db), serializedAssignments: serializedAssignments,
                     photos: new CatalogPhotoExchange(db, paths.ProductImages, syncTransport));
                 ctx.Sync.InvalidateReceipts = ReceiptExchange.Invalidate;
-                ctx.Sync.SyncReceipts = new ReceiptExchange(db, syncTransport).Sync;
+                var receiptExchange = new ReceiptExchange(db, syncTransport);
+                var printDelivery = new PrintDelivery(db, syncTransport);
+                ctx.Sync.SyncReceipts = credentials =>
+                {
+                    var receiptWarning = receiptExchange.Sync(credentials);
+                    var printWarning = printDelivery.Sync(credentials);
+                    return receiptWarning ?? printWarning;
+                };
                 // Каталог под управлением CRM (шаг 1.4): после первой ленты с каталогом локальная правка запрещена в сервисе.
                 ctx.Catalog.CatalogManaged = () => syncState.CatalogManaged;
                 _syncAgent = new SyncAgent(ctx.Sync);

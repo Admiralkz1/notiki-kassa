@@ -4,6 +4,11 @@ using System.Collections.Generic;
 namespace Notikikassa.Core.Sync
 {
     /// <summary>Событие из очереди sync_outbox, как оно уходит в CRM (payload — ровно сохранённая строка JSON).</summary>
+    public interface IPrintTransport
+    {
+        string SendPrintHistory(SyncCredentials credentials, string events);
+    }
+
     public interface IReceiptTransport
     {
         bool SupportsReceipts(SyncCredentials credentials);

@@ -7,6 +7,7 @@ using Newtonsoft.Json.Linq;
 using Notikikassa.Core;
 using Notikikassa.Core.Domain;
 using Notikikassa.Core.Security;
+using Notikikassa.Core.Sync;
 using Notikikassa.Core.Services;
 using Xunit;
 
@@ -73,6 +74,46 @@ namespace Notikikassa.Data.Tests
         }
 
         private static JObject Payload(Dictionary<string, object> e) => JObject.Parse((string)e["payload"]);
+
+        private class AuditServer : IPrintTransport
+        {
+            public string Last;
+            public string Answer;
+            public string SendPrintHistory(SyncCredentials credentials, string events)
+            {
+                Last = events;
+                var batch = JArray.Parse(events);
+                return new JObject { ["results"] = new JArray(new JObject
+                {
+                    ["event_uid"] = batch[0]["event_uid"], ["status"] = Answer
+                }) }.ToString();
+            }
+        }
+
+        [Fact]
+        public void Print_delivery_resends_same_request_before_result()
+        {
+            using var e = new Env();
+            e.Shifts.Open(e.Cashier, Money.Zero);
+            var sale = e.Sell(e.Cashier, 3, PaymentMethod.Cash, 1000);
+            new ReceiptPreview(e.T.Db).OutputCopy(e.Cashier, "ks-" + sale.Uid, Guid.NewGuid(), Guid.NewGuid(), 58, true, _ => { });
+            var server = new AuditServer { Answer = "pending_dependency" };
+            var delivery = new PrintDelivery(e.T.Db, server);
+            Assert.NotNull(delivery.Sync(new SyncCredentials()));
+            var original = server.Last;
+            Assert.Contains("requested", original);
+            Assert.DoesNotContain("Мышь", original);
+            Assert.Equal("2", e.Scalar("SELECT count(*) FROM receipt_print_outbox"));
+            e.Exec("UPDATE receipt_print_outbox SET retry_at=NULL");
+            server.Answer = "duplicate";
+            Assert.Null(delivery.Sync(new SyncCredentials()));
+            Assert.Equal(original, server.Last);
+            server.Answer = "accepted";
+            Assert.Null(delivery.Sync(new SyncCredentials()));
+            Assert.Contains("submitted", server.Last);
+            Assert.Equal("0", e.Scalar("SELECT count(*) FROM receipt_print_outbox"));
+            Assert.Equal("1", e.Scalar("SELECT count(*) FROM receipt_print_results"));
+        }
 
         [Fact]
         public void Copies_are_idempotent_audited_and_outside_financial_sequence()
