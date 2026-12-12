@@ -128,7 +128,10 @@ namespace Notikikassa.Core.Sync
                 catch (SyncTransportException ex) { throw new ValidationException("CRM не зарегистрировала кассу: " + ex.Message); }
                 if (string.IsNullOrEmpty(r.Token)) throw new ValidationException("CRM не выдала токен кассы.");
 
-                _keys.Save(r.Token);
+                if (_keys is IBoundDeviceKeyStore bound)
+                    bound.SaveBound(r.Token, r.DevicePublicId, _state.DatabaseId, url, _state.TerminalCode);
+                else
+                    _keys.Save(r.Token);
                 _state.BaseUrl = url;
                 _state.DevicePublicId = r.DevicePublicId;
                 _state.TerminalBlocked = false;      // новая регистрация снимает блокировку по отзыву (Р11)
@@ -430,7 +433,14 @@ namespace Notikikassa.Core.Sync
 
         private string SafeLoadToken()
         {
-            try { return _keys.Load(); } catch (Exception) { return null; }
+            try
+            {
+                if (_keys is IBoundDeviceKeyStore bound &&
+                    bound.Matches(_state.DevicePublicId, _state.DatabaseId, _state.BaseUrl, _state.TerminalCode) == false)
+                    return null;
+                return _keys.Load();
+            }
+            catch (Exception) { return null; }
         }
 
         private static string Describe(EventResult r) =>

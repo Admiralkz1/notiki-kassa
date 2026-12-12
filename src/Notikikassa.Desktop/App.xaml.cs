@@ -46,7 +46,8 @@ namespace Notikikassa.Desktop
                 var migrations = new MigrationRunner(db);
                 var clock = new SystemClock();
                 var settingsStore = new SettingsStore(paths.SettingsFile);
-                var backup = new BackupService(paths, db, settingsStore, migrations, clock, typeof(App).Assembly.GetName().Version.ToString());
+                var deviceKeys = new DpapiDeviceKeyStore(paths.DeviceKeyFile);
+                var backup = new BackupService(paths, db, settingsStore, migrations, clock, typeof(App).Assembly.GetName().Version.ToString(), deviceKeys);
 
                 // 0. Базы нет. Не создаём пустую базу молча, если есть признаки прежних данных (прерванное восстановление, копии):
                 //    иначе программа предложила бы «создать владельца», и работа пошла бы в новой пустой базе.
@@ -110,7 +111,7 @@ namespace Notikikassa.Desktop
                 ctx.SyncState = syncState;
                 var syncTransport = new HttpSyncTransport();
                 var appVersion = typeof(App).Assembly.GetName().Version.ToString();
-                ctx.Sync = new SyncEngine(new OutboxRepository(db), ctx.SyncState, new DpapiDeviceKeyStore(paths.DeviceKeyFile), syncTransport,
+                ctx.Sync = new SyncEngine(new OutboxRepository(db), ctx.SyncState, deviceKeys, syncTransport,
                     clock, audit, new HistoryBackfill(db), appVersion, migrations.LatestVersion,
                     changes: new ChangeFeedStore(db), imports: new ImportSource(db),
                     // Команды владельца выполняются только через ShiftService с его проверками (шаг 1.4b).
