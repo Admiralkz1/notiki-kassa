@@ -43,9 +43,9 @@ namespace Notikikassa.Data
                     switch (i.Type)
                     {
                         case SyncEventTypes.ShiftOpened: SyncEventBuilder.ShiftOpened(c, i.Id, null); break;
-                        case SyncEventTypes.SaleCompleted: SyncEventBuilder.Sale(c, i.Id); break;
+                        case SyncEventTypes.SaleCompleted: SyncEventBuilder.Sale(c, i.Id, historical: true); break;
                         case SyncEventTypes.CashMovementRecorded: SyncEventBuilder.CashMovement(c, i.Id); break;
-                        case SyncEventTypes.RefundCreated: SyncEventBuilder.Refund(c, i.Id); break;
+                        case SyncEventTypes.RefundCreated: SyncEventBuilder.Refund(c, i.Id, historical: true); break;
                         case SyncEventTypes.ShiftClosed: SyncEventBuilder.ShiftClosed(c, i.Id, null); break;
                     }
                     added++;

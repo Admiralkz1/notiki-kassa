@@ -673,6 +673,17 @@
                 </Border>
               </DataTemplate></ItemsControl.ItemTemplate>
             </ItemsControl>
+            <ItemsControl ItemsSource="{Binding ReceiptTexts}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Expander Header="Открыть чек" Margin="0,4">
+                    <Border Background="White" BorderBrush="#BBBBBB" BorderThickness="1" Padding="12">
+                      <TextBlock Text="{Binding}" TextWrapping="Wrap" Foreground="Black" FontSize="14"/>
+                    </Border>
+                  </Expander>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
             <TextBlock Text="{Binding DetailsTotal}" FontSize="18" FontWeight="Bold" TextWrapping="Wrap" Margin="0,10,0,4"/>
             <TextBlock Text="{Binding RefundsText}" TextWrapping="Wrap" FontSize="13" Foreground="#B00020"/>
             <StackPanel Visibility="{Binding RefundVisibility}" Margin="0,12,0,0">

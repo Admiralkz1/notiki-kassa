@@ -89,6 +89,7 @@ namespace Notikikassa.Desktop
                 {
                     Analytics = new AnalyticsService(new AnalyticsRepository(db), users),
                     SaleQuery = new SaleQueryService(queryRepo),
+                    Receipts = new ReceiptPreview(db),
                     Refunds = new RefundService(new RefundRepository(db), queryRepo, shiftRepo, audit, clock),
                     Sales = new SaleService(catalogRepo, new SaleRepository(db), shiftRepo, audit, clock, serializedAssignments, syncState),
                     Shifts = new ShiftService(shiftRepo, audit, clock),
@@ -218,6 +219,7 @@ namespace Notikikassa.Desktop
     public class AppServices
     {
         public AuthService Auth; public UserService Users; public CatalogService Catalog; public ImageStore Images;
+        public ReceiptPreview Receipts;
         public SaleService Sales; public ShiftService Shifts; public SaleQueryService SaleQuery; public RefundService Refunds; public AnalyticsService Analytics;
         public BackupService Backup; public SettingsStore Settings; public BackupState BackupState; public AppPaths Paths; public AppMetaRepository Meta;
         public SyncEngine Sync; public SyncAgent SyncAgent; public ISyncStateStore SyncState;
