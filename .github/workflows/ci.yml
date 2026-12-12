@@ -4,6 +4,29 @@ on:
   pull_request:
 
 jobs:
+  backup-interop:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Verify both NB01 implementations and fresh cross-language fixtures
+        working-directory: docs/backup-v1
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y libsodium-dev php-cli
+          dotnet build Vector.csproj
+          for file in vector.txt vector-csharp.txt; do
+            php vectors.php "$file"
+            dotnet run --no-build -- "$file"
+          done
+          php vectors.php --generate "$RUNNER_TEMP/php.txt"
+          dotnet run --no-build -- "$RUNNER_TEMP/php.txt"
+          dotnet run --no-build -- --generate "$RUNNER_TEMP/csharp.txt"
+          php vectors.php "$RUNNER_TEMP/csharp.txt"
+
   build-test:
     runs-on: windows-latest
     steps:
