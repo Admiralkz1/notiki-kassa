@@ -86,6 +86,8 @@ namespace Notikikassa.Desktop.ViewModels
         public PeriodOption Period { get => _period; set { if (Set(ref _period, value)) { Raise("CustomVisibility"); if (value?.Make != null) Reload(); } } }
         public DateTime? From { get => _from; set { if (Set(ref _from, value)) Reload(); } }
         public DateTime? To { get => _to; set { if (Set(ref _to, value)) Reload(); } }
+        private string _receiptQuery;
+        public string ReceiptQuery { get => _receiptQuery; set { if (Set(ref _receiptQuery, value)) Reload(); } }
         public User CashierFilter { get => _cashierFilter; set { if (Set(ref _cashierFilter, value)) Reload(); } }
         public Category CategoryFilter { get => _categoryFilter; set { if (Set(ref _categoryFilter, value)) Reload(); } }
         public CatalogItem ItemFilter { get => _itemFilter; set { if (Set(ref _itemFilter, value)) Reload(); } }
@@ -134,6 +136,7 @@ namespace Notikikassa.Desktop.ViewModels
             Print80 = new ParamCommand(p => ReceiptOutput.Run(ctx, user, (Data.ReceiptPreview.Document)p, 80, false));
             ResetCommand = new RelayCommand(() =>
             {
+                _receiptQuery = null; Raise("ReceiptQuery");
                 _cashierFilter = null; _categoryFilter = null; _itemFilter = null;
                 Raise("CashierFilter"); Raise("CategoryFilter"); Raise("ItemFilter"); Reload();
             });
@@ -151,7 +154,7 @@ namespace Notikikassa.Desktop.ViewModels
         {
             try
             {
-                var f = new SaleFilter { CashierId = _cashierFilter?.Id, CategoryId = _categoryFilter?.Id, CatalogItemId = _itemFilter?.Id };
+                var f = new SaleFilter { ReceiptQuery = _receiptQuery, CashierId = _cashierFilter?.Id, CategoryId = _categoryFilter?.Id, CatalogItemId = _itemFilter?.Id };
                 if (_period?.Make != null) f.Range = _period.Make(DateTime.Now);
                 else if (_from.HasValue && _to.HasValue) f.Range = DateRange.Custom(_from.Value, _to.Value);
                 else { Error = "Выберите даты начала и конца периода."; return; }

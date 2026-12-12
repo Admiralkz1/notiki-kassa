@@ -158,6 +158,10 @@ namespace Notikikassa.Data.Tests
             using var e = new Env();
             e.Shifts.Open(e.Cashier, Money.Zero);
             var sale = e.Sell(e.Cashier, 3, PaymentMethod.Cash, 1000);
+            var search = new SaleQueryService(new SaleQueryRepository(e.T.Db));
+            var filter = new SaleFilter { ReceiptQuery = e.Scalar("SELECT number FROM receipt_documents") };
+            Assert.Equal(sale.Id, Assert.Single(search.Search(e.Cashier, filter)).Id);
+            Assert.Empty(search.Search(new User { Id = 999, Role = e.Cashier.Role, IsActive = true }, filter));
             var service = new ReceiptPreview(e.T.Db);
             var uid = "ks-" + sale.Uid;
             var request = Guid.NewGuid();

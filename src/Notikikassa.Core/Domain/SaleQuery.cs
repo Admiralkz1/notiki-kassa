@@ -62,6 +62,7 @@ namespace Notikikassa.Core.Domain
 
     public class SaleFilter
     {
+        public string ReceiptQuery { get; set; }
         public DateRange Range { get; set; }
         public long? CashierId { get; set; }
         public long? CatalogItemId { get; set; }

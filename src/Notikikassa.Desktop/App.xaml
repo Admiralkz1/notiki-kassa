@@ -632,6 +632,8 @@
             <ComboBox Width="170" FontSize="16" Margin="0,0,8,8" ItemsSource="{Binding Cashiers}" DisplayMemberPath="Name" SelectedItem="{Binding CashierFilter}" Visibility="{Binding OwnerVisibility}" ToolTip="Кассир"/>
             <ComboBox Width="170" FontSize="16" Margin="0,0,8,8" ItemsSource="{Binding Categories}" DisplayMemberPath="Name" SelectedItem="{Binding CategoryFilter}" ToolTip="Категория"/>
             <ComboBox Width="200" FontSize="16" Margin="0,0,8,8" ItemsSource="{Binding Items}" DisplayMemberPath="Name" SelectedItem="{Binding ItemFilter}" ToolTip="Товар"/>
+            <TextBlock Text="Номер чека, продажи или экземпляра" VerticalAlignment="Center" Margin="0,0,6,8"/>
+            <TextBox Width="210" Margin="0,0,8,8" MaxLength="120" Text="{Binding ReceiptQuery, UpdateSourceTrigger=PropertyChanged, Delay=350}" ToolTip="Также UID продажи, касса или филиал"/>
             <Button Style="{StaticResource OutlineButton}" Content="Сбросить фильтры" Command="{Binding ResetCommand}" Margin="0,0,0,8"/>
           </WrapPanel>
           <TextBlock DockPanel.Dock="Top" Text="{Binding SummaryText}" FontWeight="Bold" Margin="0,0,0,4"/>

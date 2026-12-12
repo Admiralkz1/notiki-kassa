@@ -30,6 +30,18 @@ namespace Notikikassa.Data
                 kv.Add("@from"); kv.Add(Db.Iso(f.Range.FromUtc)); kv.Add("@to"); kv.Add(Db.Iso(f.Range.ToUtc));
             }
             if (f.CashierId.HasValue) { sql += " AND s.cashier_id = @cashier"; kv.Add("@cashier"); kv.Add(f.CashierId.Value); }
+            if (!string.IsNullOrWhiteSpace(f.ReceiptQuery))
+            {
+                sql += @" AND (instr(lower(s.sale_number),lower(@receipt))>0 OR s.uid=lower(@receipt)
+                    OR EXISTS (SELECT 1 FROM receipt_documents d WHERE d.sale_id=s.id AND
+                      (instr(lower(d.number),lower(@receipt))>0 OR d.receipt_uid=lower(@receipt)
+                       OR instr(lower(json_extract(d.snapshot_json,'$.terminal_code')),lower(@receipt))>0
+                       OR instr(lower(json_extract(d.snapshot_json,'$.branch_name')),lower(@receipt))>0
+                       OR EXISTS (SELECT 1 FROM json_each(d.snapshot_json,'$.items') j WHERE
+                         instr(lower(json_extract(j.value,'$.serial_number')),lower(@receipt))>0 OR
+                         instr(lower(json_extract(j.value,'$.inventory_code')),lower(@receipt))>0))))";
+                kv.Add("@receipt"); kv.Add(f.ReceiptQuery.Trim());
+            }
             if (f.CatalogItemId.HasValue)
             {
                 sql += " AND EXISTS (SELECT 1 FROM sale_items si WHERE si.sale_id = s.id AND si.catalog_item_id = @item)";
