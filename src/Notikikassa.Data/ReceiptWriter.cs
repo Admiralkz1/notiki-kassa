@@ -39,6 +39,8 @@ namespace Notikikassa.Data
             if (historical && Sql.Scalar(c, "SELECT COUNT(*) FROM receipt_documents WHERE receipt_uid=@u", "@u", id.Uid) != 0) return;
             var doc = Header(c, id, payload, (string)payload["cashier_uid"], (string)payload["completed_at"], historical);
             foreach (var key in new[] { "sale_uid", "sale_number", "subtotal", "discount", "total" }) doc[key] = payload[key];
+            doc["paid"] = payload["total"];
+            doc["payments"] = new JArray(new JObject { ["method"] = payload["payment_method"], ["amount"] = payload["total"] });
             var items = new JArray();
             foreach (JObject row in payload["items"])
             {
@@ -80,6 +82,7 @@ namespace Notikikassa.Data
             var source = sale["items"].ToDictionary(x => (string)x["item_uid"]);
             var doc = Header(c, id, payload, (string)payload["user_uid"], time, historical);
             doc["original_receipt_uid"] = original.Uid;
+            doc["original_number"] = original.Number;
             doc["sale_uid"] = sale["sale_uid"];
             doc["sale_number"] = sale["sale_number"];
             doc["refund_uid"] = payload["refund_uid"];

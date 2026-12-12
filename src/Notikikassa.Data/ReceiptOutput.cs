@@ -9,6 +9,26 @@ namespace Notikikassa.Data
 {
     public sealed partial class ReceiptPreview
     {
+        // The desktop calls this once, after acquiring its global single-instance mutex.
+        public void RecoverInterruptedOutput()
+        {
+            using var c = _db.Open();
+            using var tx = c.BeginTransaction();
+            var pending = new System.Collections.Generic.List<string>();
+            using (var cmd = Sql.Cmd(c, @"SELECT r.request_uid FROM receipt_print_requests r
+                LEFT JOIN receipt_print_results f ON f.request_uid=r.request_uid WHERE f.request_uid IS NULL"))
+            using (var reader = cmd.ExecuteReader())
+                while (reader.Read()) pending.Add(reader.GetString(0));
+            foreach (var id in pending)
+            {
+                using var result = Sql.Cmd(c, @"INSERT INTO receipt_print_results(request_uid,finished_at,outcome,error_code)
+                    VALUES(@id,@t,'unknown','interrupted')", "@id", id, "@t", Db.Iso(DateTime.UtcNow));
+                result.ExecuteNonQuery();
+                Queue(c, id, "result");
+            }
+            tx.Commit();
+        }
+
         public void ActivateFutureOriginals(User owner) => OriginalLedger.Activate(_db, owner);
 
         public string OutputOriginal(User actor, string uid, Guid request, Guid installation, int width, Action<string> submit)

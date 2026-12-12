@@ -61,6 +61,7 @@ namespace Notikikassa.Data
                 throw new ValidationException("Обновите кассу для просмотра чека.");
             var text = new StringBuilder(preview ? "ПРОСМОТР · " : "");
             text.Append(doc["refund_uid"] == null ? "Продажа " : "Возврат ").AppendLine((string)doc["number"]);
+            if (doc["original_number"] != null) text.Append("Исходный чек ").AppendLine((string)doc["original_number"]);
             text.Append("Продажа ").AppendLine((string)doc["sale_number"]);
             text.AppendLine(Db.ParseIso((string)doc["occurred_at"]).ToLocalTime().ToString("dd.MM.yyyy HH:mm"));
             if ((bool)doc["historical"]) text.AppendLine("Восстановлено из истории");
@@ -69,7 +70,7 @@ namespace Notikikassa.Data
             foreach (var item in doc["items"])
             {
                 text.AppendLine().AppendLine((string)item["name"]);
-                foreach (var field in new[] { "sku", "inventory_code", "serial_number" })
+                foreach (var field in new[] { "sku", "barcode", "category", "inventory_code", "serial_number" })
                     if (!string.IsNullOrWhiteSpace((string)item[field])) text.AppendLine((string)item[field]);
                 text.Append((int)item["quantity"]).Append(" шт.");
                 if (item["unit_price"] != null) text.Append(" × ").Append(new Money((long)item["unit_price"]));

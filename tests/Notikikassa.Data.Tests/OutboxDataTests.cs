@@ -75,6 +75,56 @@ namespace Notikikassa.Data.Tests
 
         private static JObject Payload(Dictionary<string, object> e) => JObject.Parse((string)e["payload"]);
 
+        private sealed class ReceiptServer : IReceiptTransport
+        {
+            public bool Supported = true;
+            public bool Confirmed;
+            public bool SupportsReceipts(SyncCredentials c) => Supported;
+            public bool AttachReceipt(SyncCredentials c, string eventUid, string entityUid, string hash, string receipt) => true;
+            public string ReceiptStatus(SyncCredentials c, string[] uids)
+            {
+                var rows = new JArray();
+                foreach (var uid in uids) rows.Add(new JObject
+                {
+                    ["receipt_uid"] = uid, ["state"] = Confirmed ? "confirmed" : "pending_dependency", ["assemblies"] = new JArray()
+                });
+                return new JObject { ["receipts"] = rows }.ToString();
+            }
+        }
+
+        [Fact]
+        public void Receipt_confirmation_survives_outbox_pruning_and_downgrade()
+        {
+            using var e = new Env();
+            var meta = new AppMetaRepository(e.T.Db);
+            meta.Set("crm_base_url", "https://example.test");
+            meta.Set("terminal_code","A1");
+            var creds = new SyncCredentials { BaseUrl = meta.Get("crm_base_url"), TerminalCode = meta.TerminalCode, DatabaseId = meta.DatabaseId };
+            var server = new ReceiptServer();
+            var exchange = new ReceiptExchange(e.T.Db, server);
+            e.Shifts.Open(e.Cashier, Money.Zero);
+            Assert.Null(exchange.Sync(creds));
+            var first = e.Sell(e.Cashier, 1);
+            var row = new OutboxRepository(e.T.Db).TakeDue(e.Clock.UtcNow, 10).Single(x => x.EventType == "sale.completed");
+            Assert.True(row.ExtendedReceipt);
+            var receipt = JObject.Parse(row.Payload)["receipt"];
+            Assert.Equal("ks-" + first.Uid, (string)receipt["receipt_uid"]);
+            Assert.Null(receipt["total"]);
+            Assert.Equal(OutboxWriter.Sha256Hex(row.Payload), row.PayloadSha256);
+            new OutboxRepository(e.T.Db).MarkAcked(row.EventUid, e.Clock.UtcNow);
+            e.Exec("DELETE FROM sync_outbox WHERE status='acked'");
+            exchange.Sync(creds);
+            Assert.Equal("acked", e.Scalar("SELECT state FROM receipt_sync"));
+            server.Confirmed = true;
+            exchange.Sync(creds);
+            Assert.Equal("confirmed", e.Scalar("SELECT state FROM receipt_sync"));
+            server.Supported = false;
+            Assert.NotNull(exchange.Sync(creds));
+            e.Sell(e.Cashier, 1);
+            Assert.Null(JObject.Parse(e.Scalar("SELECT payload FROM sync_outbox WHERE event_type='sale.completed'"))["receipt"]);
+            Assert.Equal("1", e.Scalar("SELECT count(*) FROM receipt_sync WHERE state='confirmed'"));
+        }
+
         private class TestDevice : ReceiptDevice.IKeys
         {
             public string Prove(string name, bool create) => "test-key";
