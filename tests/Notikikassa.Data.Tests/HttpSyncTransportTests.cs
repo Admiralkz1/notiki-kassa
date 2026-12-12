@@ -38,6 +38,29 @@ namespace Notikikassa.Data.Tests
         private static readonly SyncCredentials Cred = new SyncCredentials
         { BaseUrl = "https://crm-dev.notiki.kz", Token = "tok", DatabaseId = new string('a', 32), TerminalCode = "A1", AppVersion = "1.1.0", Schema = 12 };
 
+        [Theory]
+        [InlineData("1", true)]
+        [InlineData("'1'", false)]
+        [InlineData("2", false)]
+        public void Receipt_batches_require_a_fresh_handshake_and_never_fall_back(string version, bool supported)
+        {
+            var paths = new List<string>();
+            var h = new Handler { Respond = (request, body) =>
+            {
+                paths.Add(request.RequestUri.AbsolutePath);
+                if (request.Method == HttpMethod.Get)
+                    return Json(HttpStatusCode.OK, "{'database_id':'" + Cred.DatabaseId + "','terminal_code':'A1','receipts':[" + version + "]}");
+                return Json(HttpStatusCode.NotFound, "{}");
+            }};
+            using var transport = new HttpSyncTransport(h);
+            var events = new[] { new OutboxEvent { ExtendedReceipt = true, Payload = "{'receipt':{}}", OccurredAt = DateTime.UtcNow } };
+            for (var i = 0; i < 2; i++) Assert.Throws<SyncTransportException>(() => transport.SendEvents(Cred, events));
+            Assert.Equal(supported ? 4 : 2, paths.Count);
+            Assert.Equal(2, paths.FindAll(x => x.EndsWith("/receipts/capabilities")).Count);
+            Assert.DoesNotContain("/api/pos/v1/events", paths);
+            if (supported) Assert.Equal("/api/pos/v1/receipts/events", paths[1]);
+        }
+
         [Fact]
         public void Events_are_sent_with_bearer_token_and_payload_as_the_exact_string()
         {

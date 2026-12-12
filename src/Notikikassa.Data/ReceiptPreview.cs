@@ -20,6 +20,7 @@ namespace Notikikassa.Data
         public sealed class Document
         {
             public string Uid { get; internal set; }
+            public string Status { get; internal set; }
             public string Text { get; internal set; }
         }
 
@@ -28,7 +29,7 @@ namespace Notikikassa.Data
             Permissions.Require(actor, Permission.ViewOwnSales);
             var result = new List<Document>();
             using (var c = _db.Open())
-            using (var cmd = Sql.Cmd(c, @"SELECT d.snapshot_json FROM receipt_documents d
+            using (var cmd = Sql.Cmd(c, @"SELECT d.snapshot_json,r.state FROM receipt_documents d LEFT JOIN receipt_sync r ON r.receipt_uid=d.receipt_uid
                 JOIN sales s ON s.id=d.sale_id
                 WHERE s.id=@id AND (s.cashier_id=@user OR @all=1) ORDER BY d.refund_id",
                 "@id", saleId, "@user", actor.Id, "@all", Permissions.Has(actor, Permission.ViewAllSales) ? 1 : 0))
@@ -37,7 +38,15 @@ namespace Notikikassa.Data
                 {
                     using var json = new JsonTextReader(new System.IO.StringReader(reader.GetString(0))) { DateParseHandling = DateParseHandling.None };
                     var doc = JObject.Load(json);
-                    result.Add(new Document { Uid = (string)doc["receipt_uid"], Text = Render(doc) });
+                    var status = reader.IsDBNull(1) ? "Локальный чек" : reader.GetString(1) switch
+                    {
+                        "confirmed" => "Синхронизирован",
+                        "review" => "Требуется сверка",
+                        "rejected" => "CRM отклонила событие",
+                        "acked" => "Ожидает подтверждения документа",
+                        _ => "Чек сохранён локально"
+                    };
+                    result.Add(new Document { Status = status, Uid = (string)doc["receipt_uid"], Text = Render(doc) });
                 }
             return result;
         }

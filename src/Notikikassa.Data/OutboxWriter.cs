@@ -37,12 +37,24 @@ namespace Notikikassa.Data
                 if (cmd.ExecuteNonQuery() != 1) throw new InvalidOperationException("Счётчик очереди синхронизации не найден (outbox_last_seq).");
             var seq = Convert.ToInt64(Sql.Text(c, "SELECT value FROM app_meta WHERE key = 'outbox_last_seq'"));
 
+            var eventUid = Guid.NewGuid().ToString("D");
+            var receiptUid = eventType == SyncEventTypes.SaleCompleted ? "ks-" + entityUid :
+                eventType == SyncEventTypes.RefundCreated ? "kr-" + entityUid : null;
+            if (receiptUid != null && ReceiptExchange.Active(c))
+                payload["receipt"] = ReceiptExchange.Metadata(c, receiptUid);
             var json = payload.ToString(Formatting.None);
             using (var cmd = Sql.Cmd(c, @"INSERT INTO sync_outbox(seq,event_uid,event_type,schema_version,entity_uid,user_uid,occurred_at,payload,payload_sha256,status,created_at)
                                          VALUES(@seq,@eu,@t,@v,@ent,@u,@o,@p,@h,'pending',@c)",
-                "@seq", seq, "@eu", Guid.NewGuid().ToString("D"), "@t", eventType, "@v", SyncEventTypes.SchemaVersion, "@ent", entityUid,
+                "@seq", seq, "@eu", eventUid, "@t", eventType, "@v", SyncEventTypes.SchemaVersion, "@ent", entityUid,
                 "@u", userUid, "@o", Db.Iso(occurredAtUtc), "@p", json, "@h", Sha256Hex(json), "@c", Db.Iso(DateTime.UtcNow)))
                 cmd.ExecuteNonQuery();
+            if (receiptUid != null)
+            {
+                using var track = Sql.Cmd(c, @"INSERT INTO receipt_sync(receipt_uid,event_uid,entity_uid,payload_sha256,extended,state)
+                    VALUES(@r,@e,@u,@h,@x,'pending') ON CONFLICT(receipt_uid) DO NOTHING", "@r", receiptUid, "@e", eventUid,
+                    "@u", entityUid, "@h", Sha256Hex(json), "@x", payload["receipt"] == null ? 0 : 1);
+                track.ExecuteNonQuery();
+            }
         }
 
         /// <summary>uid записи по id в этом соединении; null — записи нет.</summary>

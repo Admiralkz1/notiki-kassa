@@ -15,8 +15,12 @@ namespace Notikikassa.Data
         {
             var list = new List<OutboxEvent>();
             using (var c = _db.Open())
-            using (var cmd = Sql.Cmd(c, @"SELECT seq,event_uid,event_type,schema_version,entity_uid,user_uid,occurred_at,payload,payload_sha256,attempts
-                                         FROM sync_outbox WHERE status='pending' AND (next_attempt_at IS NULL OR next_attempt_at <= @now)
+            using (var cmd = Sql.Cmd(c, @"SELECT seq,event_uid,event_type,schema_version,entity_uid,user_uid,occurred_at,payload,payload_sha256,attempts,
+                                         EXISTS(SELECT 1 FROM receipt_sync r WHERE r.event_uid=sync_outbox.event_uid AND r.extended=1)
+                                         FROM sync_outbox WHERE status='pending'
+                                         AND seq<=COALESCE((SELECT min(o.seq) FROM sync_outbox o JOIN receipt_sync r ON r.event_uid=o.event_uid
+                                          WHERE o.status='pending' AND r.extended=1 AND o.next_attempt_at>@now),9223372036854775807)
+                                         AND (next_attempt_at IS NULL OR next_attempt_at <= @now)
                                          ORDER BY seq LIMIT @lim", "@now", Db.Iso(nowUtc), "@lim", limit))
             using (var r = cmd.ExecuteReader())
                 while (r.Read())
@@ -24,7 +28,7 @@ namespace Notikikassa.Data
                     {
                         Seq = r.GetInt64(0), EventUid = r.GetString(1), EventType = r.GetString(2), SchemaVersion = r.GetInt32(3),
                         EntityUid = r.GetString(4), UserUid = Db.Str(r.GetValue(5)), OccurredAt = Db.ParseIso(r.GetValue(6)),
-                        Payload = r.GetString(7), PayloadSha256 = r.GetString(8), Attempts = r.GetInt32(9)
+                        Payload = r.GetString(7), PayloadSha256 = r.GetString(8), Attempts = r.GetInt32(9), ExtendedReceipt = r.GetInt32(10) == 1
                     });
             return list;
         }

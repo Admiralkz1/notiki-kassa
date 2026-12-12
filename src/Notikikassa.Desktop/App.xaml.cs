@@ -117,6 +117,8 @@ namespace Notikikassa.Desktop
                         new OutboxRepository(db), () => ctx.CartHasItems, appVersion),
                     reconcile: new ReconcileApplier(db), serializedAssignments: serializedAssignments,
                     photos: new CatalogPhotoExchange(db, paths.ProductImages, syncTransport));
+                ctx.Sync.InvalidateReceipts = ReceiptExchange.Invalidate;
+                ctx.Sync.SyncReceipts = new ReceiptExchange(db, syncTransport).Sync;
                 // Каталог под управлением CRM (шаг 1.4): после первой ленты с каталогом локальная правка запрещена в сервисе.
                 ctx.Catalog.CatalogManaged = () => syncState.CatalogManaged;
                 _syncAgent = new SyncAgent(ctx.Sync);
