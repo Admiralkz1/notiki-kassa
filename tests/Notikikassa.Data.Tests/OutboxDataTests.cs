@@ -75,6 +75,52 @@ namespace Notikikassa.Data.Tests
         private static JObject Payload(Dictionary<string, object> e) => JObject.Parse((string)e["payload"]);
 
         [Fact]
+        public void Receipts_survive_catalog_changes_refund_and_outbox_replay()
+        {
+            using (var e = new Env())
+            {
+                e.Shifts.Open(e.Cashier, Money.Zero);
+                var sale = e.Sell(e.Cashier, 3, PaymentMethod.Cash, 1000);
+                const string sql = "SELECT snapshot_json FROM receipt_documents WHERE refund_id IS NULL";
+                var original = e.Scalar(sql);
+                var doc = JObject.Parse(original);
+                Assert.Equal("ks-" + sale.Uid, (string)doc["receipt_uid"]);
+                Assert.Equal(1350000L, (long)doc["total"]);
+                Assert.Equal(150000L, (long)doc["items"][0]["discount"]);
+                Assert.DoesNotContain("unit_cost", original);
+                Assert.DoesNotContain("350000", original);
+                Assert.DoesNotContain("capability_proof", original);
+                e.Exec("UPDATE catalog_items SET name='Другое'");
+                var refund = e.Refunds.Refund(e.Owner, sale.Id, new[] { new RefundLineRequest { SaleItemId = sale.Items[0].Id, Quantity = 1 } }, "брак");
+                var returned = JObject.Parse(e.Scalar("SELECT snapshot_json FROM receipt_documents WHERE refund_id IS NOT NULL"));
+                Assert.Equal("kr-" + refund.Uid, (string)returned["receipt_uid"]);
+                Assert.Equal("ks-" + sale.Uid, (string)returned["original_receipt_uid"]);
+                Assert.Equal("Мышь", (string)returned["items"][0]["name"]);
+                Assert.Equal(450000L, (long)returned["total"]);
+                e.Exec("DELETE FROM sync_outbox");
+                new HistoryBackfill(e.T.Db).Run();
+                Assert.Equal("2", e.Scalar("SELECT count(*) FROM receipt_documents"));
+                Assert.Equal(original, e.Scalar(sql));
+                Assert.Throws<SQLiteException>(() => e.Exec("UPDATE receipt_documents SET number='changed'"));
+                Assert.Throws<SQLiteException>(() => e.Exec("DELETE FROM receipt_documents"));
+            }
+        }
+
+        [Fact]
+        public void Receipt_failure_rolls_back_the_sale_and_its_event()
+        {
+            using (var e = new Env())
+            {
+                e.Shifts.Open(e.Cashier, Money.Zero);
+                e.Exec("CREATE TRIGGER refuse_receipt BEFORE INSERT ON receipt_documents BEGIN SELECT RAISE(ABORT,'test'); END;");
+                Assert.Throws<SQLiteException>(() => e.Sell(e.Cashier, 1));
+                Assert.Equal("0", e.Scalar("SELECT count(*) FROM sales"));
+                Assert.Equal("0", e.Scalar("SELECT count(*) FROM sale_items"));
+                Assert.Single(e.Events());
+            }
+        }
+
+        [Fact]
         public void Every_financial_operation_writes_exactly_one_pending_event_in_order()
         {
             using (var e = new Env())

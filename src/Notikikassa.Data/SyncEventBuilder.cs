@@ -129,7 +129,7 @@ namespace Notikikassa.Data
             }
         }
 
-        public static void Sale(SQLiteConnection c, long saleId)
+        public static void Sale(SQLiteConnection c, long saleId, bool historical = false, bool snapshotOnly = false)
         {
             JObject payload; string saleUid, cashierUid, completedAt;
             using (var cmd = Sql.Cmd(c, @"SELECT s.uid, s.sale_number, sh.uid, u.uid, s.subtotal_minor, s.discount_percent_bp, s.discount_minor, s.total_minor, s.payment_method, s.completed_at
@@ -184,10 +184,12 @@ namespace Notikikassa.Data
                     items.Add(line);
                 }
             payload["items"] = items;
+            ReceiptWriter.Sale(c, saleId, payload, historical);
+            if (snapshotOnly) return;
             OutboxWriter.Enqueue(c, SyncEventTypes.SaleCompleted, saleUid, cashierUid, Db.ParseIso(completedAt), payload);
         }
 
-        public static void Refund(SQLiteConnection c, long refundId)
+        public static void Refund(SQLiteConnection c, long refundId, bool historical = false)
         {
             JObject payload; string refundUid, userUid, createdAt;
             using (var cmd = Sql.Cmd(c, @"SELECT rf.uid, s.uid, u.uid, sh.uid, rf.reason, rf.amount_minor, rf.payment_method, rf.created_at
@@ -214,6 +216,7 @@ namespace Notikikassa.Data
                 while (r.Read())
                     items.Add(new JObject { ["item_uid"] = r.GetString(0), ["sale_item_uid"] = r.GetString(1), ["quantity"] = r.GetInt64(2), ["amount"] = r.GetInt64(3), ["restock"] = r.GetInt64(4) == 1 });
             payload["items"] = items;
+            ReceiptWriter.Refund(c, refundId, payload, createdAt, historical);
             OutboxWriter.Enqueue(c, SyncEventTypes.RefundCreated, refundUid, userUid, Db.ParseIso(createdAt), payload);
         }
     }
