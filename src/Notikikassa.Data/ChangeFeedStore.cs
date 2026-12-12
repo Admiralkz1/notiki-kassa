@@ -13,7 +13,7 @@ namespace Notikikassa.Data
     /// <summary>
     /// Применяет ленту изменений CRM (план 6.6) к каталогу и сотрудникам: страница целиком и курсор — одной транзакцией.
     /// Записи сопоставляются только по uid (никогда по имени или логину, кроме категорий — см. ниже); прошлые продажи не
-    /// меняются (снимки цен в строках). Фото остаются локальными (Р9). PIN не приходит и не меняется (Р6).
+    /// меняются (снимки цен в строках). Содержимое фото загружается отдельно от ленты. PIN не приходит и не меняется (Р6).
     /// </summary>
     public class ChangeFeedStore : IChangeFeedStore
     {
@@ -125,9 +125,15 @@ namespace Notikikassa.Data
                 Exec(c, @"INSERT INTO catalog_items(uid,type,category_id,name,description,sku,barcode,sale_price_minor,purchase_price_minor,tracking_mode,is_active,created_at,updated_at,managed_by_crm)
                           VALUES(@u,@t,@cat,@n,@d,@sku,@bc,@sp,@pp,@track,@a,@now,@now,1)", p);
             else
-                // Фото (image_path) — локальное и не трогается.
                 Exec(c, @"UPDATE catalog_items SET type=@t,category_id=@cat,name=@n,description=@d,sku=@sku,barcode=@bc,sale_price_minor=@sp,
                           tracking_mode=@track,is_active=@a,updated_at=@now,managed_by_crm=1 WHERE uid=@u", p);
+            if (x.HasMainPhoto)
+            {
+                var hash = x.MainPhotoHash ?? "";
+                if (hash.Length != 0 && (hash.Length != 64 || hash.Any(ch => !Uri.IsHexDigit(ch)) || hash != hash.ToLowerInvariant()))
+                    throw new ValidationException("Некорректная контрольная сумма фото в ленте CRM.");
+                Exec(c, "UPDATE catalog_items SET crm_photo_hash=@hash WHERE uid=@u", "@hash", hash, "@u", x.Uid);
+            }
         }
 
         /// <summary>

@@ -100,6 +100,9 @@ namespace Notikikassa.Core.Sync
         public long? PurchasePrice { get; set; }
         /// <summary>quantity | serialized; serial items require an exclusive terminal assignment.</summary>
         public string TrackingMode { get; set; }
+        // A null value with HasMainPhoto means the CRM gallery has been cleared.
+        public bool HasMainPhoto { get; set; }
+        public string MainPhotoHash { get; set; }
         /// <summary>owner | cashier.</summary>
         public string Role { get; set; }
         /// <summary>Сотрудник активен и допущен к этой кассе.</summary>
@@ -119,6 +122,7 @@ namespace Notikikassa.Core.Sync
 
     public class ChangesPage
     {
+        public bool CatalogPhotoSync { get; set; }
         public List<ChangeItem> Items { get; } = new List<ChangeItem>();
         public long NextCursor { get; set; }
         public bool HasMore { get; set; }
@@ -253,6 +257,17 @@ namespace Notikikassa.Core.Sync
     }
 
     /// <summary>Применение ленты изменений (реализация — Notikikassa.Data): страница и курсор — одной транзакцией.</summary>
+    public interface ICatalogPhotoExchange
+    {
+        string Sync(SyncCredentials credentials);
+    }
+
+    public interface ICatalogPhotoTransport
+    {
+        string UploadPhoto(SyncCredentials credentials, string uid, string sha256, byte[] contents);
+        byte[] DownloadPhoto(SyncCredentials credentials, string uid, string sha256);
+    }
+
     public interface IChangeFeedStore
     {
         long Cursor { get; }

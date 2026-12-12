@@ -17,7 +17,7 @@ namespace Notikikassa.Sync
     /// TLS 1.2 включается явно (на Windows 8.1 .NET 4.8 сам его не предлагает). Ответы CRM переводятся в
     /// SyncTransportException: подтверждённый отзыв — Revoked, всё сетевое и 5xx — Transient.
     /// </summary>
-    public class HttpSyncTransport : ISyncTransport, ISerializedAssignmentTransport, IDisposable
+    public class HttpSyncTransport : ISyncTransport, ICatalogPhotoTransport, ISerializedAssignmentTransport, IDisposable
     {
         private readonly HttpClient _http;
 
@@ -96,7 +96,7 @@ namespace Notikikassa.Sync
         {
             var json = Send(HttpMethod.Get, c.BaseUrl, "/api/pos/v1/changes?cursor=" + cursor.ToString(CultureInfo.InvariantCulture)
                 + "&limit=" + limit.ToString(CultureInfo.InvariantCulture), c.Token, null);
-            var page = new ChangesPage { NextCursor = (long?)json["next_cursor"] ?? cursor, HasMore = (bool?)json["has_more"] ?? false };
+            var page = new ChangesPage { CatalogPhotoSync = (bool?)json["catalog_photo_sync"] ?? false, NextCursor = (long?)json["next_cursor"] ?? cursor, HasMore = (bool?)json["has_more"] ?? false };
             if (json["items"] is JArray items)
                 foreach (var t in items)
                 {
@@ -104,6 +104,7 @@ namespace Notikikassa.Sync
                     page.Items.Add(new ChangeItem
                     {
                         Type = (string)i["type"], Uid = (string)i["uid"], Name = (string)i["name"], SortOrder = (int?)i["sort_order"] ?? 0,
+                        HasMainPhoto = i.Property("main_photo_hash") != null, MainPhotoHash = (string)i["main_photo_hash"],
                         IsActive = (bool?)i["is_active"] ?? false, CategoryUid = (string)i["category_uid"], ItemType = (string)i["item_type"],
                         Description = (string)i["description"], Sku = (string)i["sku"], Barcode = (string)i["barcode"],
                         SalePrice = Integer(i["sale_price"]) ?? 0, PurchasePrice = Integer(i["purchase_price"]), TrackingMode = (string)i["tracking_mode"] ?? "quantity",
@@ -113,6 +114,29 @@ namespace Notikikassa.Sync
                     });
                 }
             return page;
+        }
+
+        public string UploadPhoto(SyncCredentials c, string uid, string sha256, byte[] contents)
+        {
+            var json = Post(c.BaseUrl, "/api/pos/v1/catalog/photos/" + Uri.EscapeDataString(uid), c.Token, new JObject
+            {
+                ["database_id"] = c.DatabaseId, ["sha256"] = sha256, ["content"] = Convert.ToBase64String(contents)
+            });
+            return (string)json["status"];
+        }
+
+        public byte[] DownloadPhoto(SyncCredentials c, string uid, string sha256)
+        {
+            var json = Send(HttpMethod.Get, c.BaseUrl, "/api/pos/v1/catalog/photos/" + Uri.EscapeDataString(uid)
+                + "/" + Uri.EscapeDataString(sha256), c.Token, null);
+            var content = (string)json["content"];
+            if ((string)json["sha256"] != sha256 || content == null || content.Length > 13981016)
+                throw new SyncTransportException(SyncFailureKind.Refused, "CRM вернула некорректное фото.");
+            try { return Convert.FromBase64String(content); }
+            catch (FormatException ex)
+            {
+                throw new SyncTransportException(SyncFailureKind.Refused, "CRM вернула некорректное фото.", inner: ex);
+            }
         }
 
         public IList<SerializedAssignment> GetSerializedAssignments(SyncCredentials c)

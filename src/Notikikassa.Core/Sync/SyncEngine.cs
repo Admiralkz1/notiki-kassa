@@ -37,6 +37,7 @@ namespace Notikikassa.Core.Sync
         public int CommandsDone { get; set; }
         public bool Reconciled { get; set; }
         public string Error { get; set; }
+        internal bool CatalogPhotoSync { get; set; }
     }
 
     /// <summary>Сводка для индикатора и экрана «Подключение к CRM».</summary>
@@ -80,14 +81,16 @@ namespace Notikikassa.Core.Sync
         private readonly Func<double> _random;
         private readonly IChangeFeedStore _changes; private readonly IImportSource _imports;
         private readonly ISerializedAssignmentStore _serializedAssignments;
+        private readonly ICatalogPhotoExchange _photos;
         private readonly RemoteCommandProcessor _commands; private readonly IReconcileStore _reconcile;
         private readonly object _gate = new object();
 
         public SyncEngine(IOutboxStore outbox, ISyncStateStore state, IDeviceKeyStore keys, ISyncTransport transport, IClock clock,
             IAuditLog audit, IHistoryBackfill backfill, string appVersion, int schema, Func<double> random = null,
             IChangeFeedStore changes = null, IImportSource imports = null, RemoteCommandProcessor commands = null, IReconcileStore reconcile = null,
-            ISerializedAssignmentStore serializedAssignments = null)
+            ISerializedAssignmentStore serializedAssignments = null, ICatalogPhotoExchange photos = null)
         {
+            _photos = photos;
             _changes = changes; _imports = imports; _commands = commands; _reconcile = reconcile; _serializedAssignments = serializedAssignments;
             _outbox = outbox; _state = state; _keys = keys; _transport = transport; _clock = clock; _audit = audit;
             _backfill = backfill; _appVersion = appVersion; _schema = schema;
@@ -179,6 +182,11 @@ namespace Notikikassa.Core.Sync
                     PullSerializedAssignments(cred, result);
                     if (_state.ReconcileRequired && _reconcile != null) Reconcile(cred, result);
                     if (_commands != null) RunCommands(cred, result);
+                    if (result.CatalogPhotoSync && _photos != null)
+                    {
+                        var photoError = _photos.Sync(cred);
+                        if (photoError != null && result.Error == null) result.Error = photoError;
+                    }
                     _state.LastSyncOkUtc = _clock.UtcNow;
                     _state.LastSyncError = result.Error;
                 }
@@ -280,6 +288,7 @@ namespace Notikikassa.Core.Sync
                 ChangesPage page;
                 try { page = _transport.GetChanges(cred, _changes.Cursor, ChangesPageSize); }
                 catch (SyncTransportException ex) when (ex.Kind == SyncFailureKind.Refused) { result.Error = "Лента изменений CRM: " + ex.Message; return; }
+                result.CatalogPhotoSync = page.CatalogPhotoSync;
                 if (page.Items.Count == 0 && page.NextCursor <= _changes.Cursor) return;
                 try { _changes.ApplyPage(page.Items, page.NextCursor); }
                 catch (Exception ex) when (!(ex is SyncTransportException))
