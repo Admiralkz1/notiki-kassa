@@ -58,7 +58,7 @@ namespace Notikikassa.Data
 
         private static void Queue(SQLiteConnection c, string id, string phase)
         {
-            using (var cmd = Sql.Cmd(c, "INSERT INTO receipt_print_outbox VALUES(@e,@i,@p)",
+            using (var cmd = Sql.Cmd(c, "INSERT INTO receipt_print_outbox(event_uid,request_uid,phase) VALUES(@e,@i,@p)",
                 "@e", Guid.NewGuid().ToString("D"), "@i", id, "@p", phase)) cmd.ExecuteNonQuery();
         }
 
