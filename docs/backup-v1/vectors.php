@@ -1,4 +1,5 @@
 <?php
+
 // Synthetic interoperability fixture only. Never use these keys outside tests.
 $path = __DIR__.'/vector.txt';
 if (($argv[1] ?? '') === '--generate') {
@@ -20,12 +21,12 @@ if (($argv[1] ?? '') === '--generate') {
 [$pk, $sk, $verify, $message, $signature, $expected] = array_map('hex2bin', file($path, FILE_IGNORE_NEW_LINES));
 function checkVector(bool $ok): void
 {
-    if (!$ok) {
+    if (! $ok) {
         throw new RuntimeException('Backup v1 fixture mismatch');
     }
 }
 checkVector(sodium_crypto_sign_verify_detached($signature, $message, $verify));
-checkVector(!sodium_crypto_sign_verify_detached($signature, substr($message, 0, -1), $verify));
+checkVector(! sodium_crypto_sign_verify_detached($signature, substr($message, 0, -1), $verify));
 $aad = substr($message, 0, 108);
 checkVector(substr($aad, 0, 4) === 'NB01');
 $sealed = substr($aad, 4, 80);
