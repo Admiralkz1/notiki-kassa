@@ -8,6 +8,7 @@ using System.Linq;
 using System.Text;
 using Notikikassa.Core;
 using Notikikassa.Core.Backup;
+using Notikikassa.Core.Sync;
 using Notikikassa.Core.Services;
 
 namespace Notikikassa.Data
@@ -55,8 +56,12 @@ namespace Notikikassa.Data
         private readonly AppPaths _paths; private readonly Db _db; private readonly SettingsStore _settings;
         private readonly MigrationRunner _migrations; private readonly IClock _clock; private readonly string _appVersion;
 
-        public BackupService(AppPaths paths, Db db, SettingsStore settings, MigrationRunner migrations, IClock clock, string appVersion)
+        private readonly IBoundDeviceKeyStore _binding;
+
+        public BackupService(AppPaths paths, Db db, SettingsStore settings, MigrationRunner migrations, IClock clock, string appVersion,
+            IBoundDeviceKeyStore binding = null)
         {
+            _binding = binding;
             _paths = paths; _db = db; _settings = settings; _migrations = migrations; _clock = clock; _appVersion = appVersion;
         }
 
@@ -330,6 +335,8 @@ namespace Notikikassa.Data
         {
             var liveDevice = "";
             var liveDatabase = "";
+            var liveUrl = "";
+            var liveTerminal = "";
             if (File.Exists(_paths.DbFile))
             {
                 try
@@ -340,6 +347,8 @@ namespace Notikikassa.Data
                         {
                             liveDevice = Meta(live, "crm_device_public_id");
                             liveDatabase = Meta(live, "database_id");
+                            liveUrl = Meta(live, "crm_base_url");
+                            liveTerminal = Meta(live, "terminal_code");
                         }
                     }
                 }
@@ -375,7 +384,7 @@ namespace Notikikassa.Data
             }
             SQLiteConnection.ClearAllPools();
 
-            PrepareRestoreLocks(staged, liveDevice, liveDatabase);
+            PrepareRestoreLocks(staged, liveDevice, liveDatabase, liveUrl, liveTerminal);
 
             // 3) Журналы старой базы после слияния пусты; удаляем их, чтобы они не применились к новой базе.
             foreach (var suffix in new[] { "-wal", "-shm" }) { var f = _paths.DbFile + suffix; if (File.Exists(f)) File.Delete(f); }
@@ -418,7 +427,7 @@ namespace Notikikassa.Data
         private void CompleteStaged()
         {
             if (!HasValidStagedDatabase()) throw new ValidationException("Подготовленная база не найдена или повреждена.");
-            PrepareRestoreLocks(StagedDbFile, "", "");
+            PrepareRestoreLocks(StagedDbFile);
             File.Move(StagedDbFile, _paths.DbFile);
         }
 
@@ -427,7 +436,7 @@ namespace Notikikassa.Data
         private static string Meta(SQLiteConnection c, string key) =>
             Sql.Text(c, "SELECT value FROM app_meta WHERE key=@key", "@key", key);
 
-        private void PrepareRestoreLocks(string staged, string liveDevice, string liveDatabase)
+        private void PrepareRestoreLocks(string staged, string liveDevice = "", string liveDatabase = "", string liveUrl = "", string liveTerminal = "")
         {
             var options = new SQLiteConnectionStringBuilder { DataSource = staged, FailIfMissing = true, Pooling = false };
             using (var c = new SQLiteConnection(options.ConnectionString))
@@ -438,9 +447,18 @@ namespace Notikikassa.Data
                     cmd.CommandText = "SELECT COALESCE(MAX(version),0) FROM schema_version";
                     var version = Convert.ToInt64(cmd.ExecuteScalar());
                     var device = version >= 7 ? Meta(c, "crm_device_public_id") : "";
-                    // Старый архив без привязки нельзя активировать как автономную кассу.
-                    if ((liveDevice != "" && (device != liveDevice || liveDatabase != Meta(c, "database_id"))) ||
-                        (device == "" && File.Exists(_paths.DeviceKeyFile)))
+                    var database = version >= 7 ? Meta(c, "database_id") : "";
+                    var url = version >= 7 ? Meta(c, "crm_base_url") : "";
+                    var terminal = version >= 7 ? Meta(c, "terminal_code") : "";
+                    var sameLive = liveDevice != "" && liveDevice == device && liveDatabase == database &&
+                        liveUrl == url && liveTerminal == terminal;
+                    // Без прежней БД единственный источник привязки — защищённый ключ, не сам архив.
+                    var keyPresent = File.Exists(_paths.DeviceKeyFile);
+                    var matches = _binding?.Matches(device, database, url, terminal);
+                    if ((liveDevice != "" && !sameLive) ||
+                        (device == "" && keyPresent) ||
+                        (device != "" && !sameLive && matches != true) ||
+                        (keyPresent && (_binding == null || matches == false)))
                         throw new ValidationException("Привязка кассы в копии отсутствует или отличается. Требуется перепривязка владельцем.");
 
                     // До 016 оригиналы блокирует сама миграция. Сверка нужна и старым подключённым кассам.

@@ -5,6 +5,7 @@ using Notikikassa.Core.Backup;
 using Notikikassa.Core.Domain;
 using Notikikassa.Core.Security;
 using Notikikassa.Core.Services;
+using Notikikassa.Sync;
 using Xunit;
 
 namespace Notikikassa.Data.Tests
@@ -33,7 +34,7 @@ namespace Notikikassa.Data.Tests
                 var shiftRepo = new ShiftRepository(T.Db);
                 Sales = new SaleService(catalogRepo, new SaleRepository(T.Db), shiftRepo, audit, Clock);
                 Shifts = new ShiftService(shiftRepo, audit, Clock);
-                Backup = new BackupService(Paths, T.Db, new SettingsStore(Paths.SettingsFile), migrations, Clock, "test");
+                Backup = new BackupService(Paths, T.Db, new SettingsStore(Paths.SettingsFile), migrations, Clock, "test", new DpapiDeviceKeyStore(Paths.DeviceKeyFile));
             }
 
             public void Sell()
@@ -115,14 +116,32 @@ namespace Notikikassa.Data.Tests
         }
 
         [Theory]
-        [InlineData(true)]
-        [InlineData(false)]
-        public void Interrupted_restore_without_database_is_detected_and_can_be_completed(bool registered)
+        [InlineData("unregistered")]
+        [InlineData("matched")]
+        [InlineData("wrong-device")]
+        [InlineData("wrong-database")]
+        [InlineData("wrong-url")]
+        [InlineData("wrong-terminal")]
+        [InlineData("legacy")]
+        [InlineData("missing")]
+        public void Interrupted_restore_checks_external_binding_before_activation(string scenario)
         {
             using (var e = new Env())
             {
                 Assert.Equal(0, e.Scalar("UPDATE app_meta SET value='0' WHERE key='receipt_originals_suspended' RETURNING value"));
-                if (registered) e.Scalar("INSERT OR REPLACE INTO app_meta VALUES('crm_device_public_id','registered')");
+                var registered = scenario != "unregistered";
+                if (registered)
+                {
+                    e.Scalar("INSERT OR REPLACE INTO app_meta VALUES('crm_device_public_id','registered'),('database_id','db1'),('terminal_code','T1'),('crm_base_url','https://crm.test')");
+                    var keys = new DpapiDeviceKeyStore(e.Paths.DeviceKeyFile);
+                    if (scenario == "legacy") keys.Save("test-token");
+                    else if (scenario != "missing")
+                        keys.SaveBound("test-token", scenario == "wrong-device" ? "other" : "registered",
+                            scenario == "wrong-database" ? "db2" : "db1",
+                            scenario == "wrong-url" ? "https://other.test" : "https://crm.test",
+                            scenario == "wrong-terminal" ? "T2" : "T1");
+                    if (scenario != "missing") Assert.Equal("test-token", keys.Load());
+                }
                 // Подготовленный файл при восстановлении — всегда база из копии (режим журнала DELETE), как здесь.
                 var zip = e.Backup.Create(BackupKind.Manual).LocalPath;
                 using (var archive = System.IO.Compression.ZipFile.OpenRead(zip))
@@ -132,6 +151,13 @@ namespace Notikikassa.Data.Tests
                 foreach (var s in new[] { "", "-wal", "-shm" }) if (File.Exists(e.Paths.DbFile + s)) File.Delete(e.Paths.DbFile + s);
 
                 Assert.True(e.Backup.HasValidStagedDatabase());
+                if (registered && scenario != "matched")
+                {
+                    Assert.Throws<ValidationException>(() => e.Backup.CompleteInterruptedRestore());
+                    Assert.False(File.Exists(e.Paths.DbFile));
+                    Assert.True(File.Exists(e.Backup.StagedDbFile));
+                    return;
+                }
                 e.Backup.CompleteInterruptedRestore();
                 Assert.Equal(registered ? 1 : 0, e.Scalar("SELECT COUNT(*) FROM app_meta WHERE key='reconcile_required' AND value='1'"));
                 Assert.Equal(1, e.Scalar("SELECT value FROM app_meta WHERE key='receipt_originals_suspended'"));
