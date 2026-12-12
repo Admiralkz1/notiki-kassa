@@ -95,7 +95,7 @@ namespace Notikikassa.Desktop.ViewModels
         public string SummaryText => $"Продаж: {Rows.Count}, сумма: {new Money(Rows.Sum(r => r.S.Total.Minor))}";
 
         public SaleRow Selected { get => _selected; set { if (Set(ref _selected, value)) LoadDetails(); } }
-        public ObservableCollection<string> ReceiptTexts { get; } = new ObservableCollection<string>();
+        public ObservableCollection<Data.ReceiptPreview.Document> ReceiptTexts { get; } = new ObservableCollection<Data.ReceiptPreview.Document>();
         public string DetailsHeader => _details == null ? "" :
             $"{_details.Sale.SaleNumber} · {_details.Sale.CreatedAt.ToLocalTime():dd.MM.yyyy HH:mm} · кассир: {_details.CashierName} · {PaymentText.Of(_details.Sale.PaymentMethod)}";
         public string DetailsTotal => _details == null ? "" :
@@ -104,6 +104,10 @@ namespace Notikikassa.Desktop.ViewModels
         public string RefundsText => _details == null ? "" : string.Join("\n", _details.Refunds.Select(r =>
             $"Возврат {r.CreatedAt.ToLocalTime():dd.MM.yyyy HH:mm}: {r.Amount} — {r.Reason}"));
 
+        public ParamCommand Pdf58 { get; }
+        public ParamCommand Pdf80 { get; }
+        public ParamCommand Print58 { get; }
+        public ParamCommand Print80 { get; }
         public RelayCommand ResetCommand { get; }
         public RelayCommand RefundCommand { get; }
         public RelayCommand RefundAllCommand { get; }
@@ -113,6 +117,10 @@ namespace Notikikassa.Desktop.ViewModels
         public SalesHistoryViewModel(AppServices ctx, User user)
         {
             _ctx = ctx; _user = user;
+            Pdf58 = new ParamCommand(p => ReceiptOutput.Run(ctx, user, (Data.ReceiptPreview.Document)p, 58, true));
+            Pdf80 = new ParamCommand(p => ReceiptOutput.Run(ctx, user, (Data.ReceiptPreview.Document)p, 80, true));
+            Print58 = new ParamCommand(p => ReceiptOutput.Run(ctx, user, (Data.ReceiptPreview.Document)p, 58, false));
+            Print80 = new ParamCommand(p => ReceiptOutput.Run(ctx, user, (Data.ReceiptPreview.Document)p, 80, false));
             ResetCommand = new RelayCommand(() =>
             {
                 _cashierFilter = null; _categoryFilter = null; _itemFilter = null;
@@ -159,7 +167,7 @@ namespace Notikikassa.Desktop.ViewModels
                     foreach (var l in _details.Lines) Lines.Add(new RefundLineViewModel(l));
                     try
                     {
-                        foreach (var text in _ctx.Receipts.ForSale(_user, _selected.S.Id)) ReceiptTexts.Add(text);
+                        foreach (var text in _ctx.Receipts.Documents(_user, _selected.S.Id)) ReceiptTexts.Add(text);
                     }
                     catch (Exception) { Error = "Не удалось открыть сохранённый чек. Продажа сохранена."; }
                 }

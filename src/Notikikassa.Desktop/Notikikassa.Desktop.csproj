@@ -9,10 +9,13 @@
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Assets\DejaVuSans.ttf" LogicalName="DejaVuSans.ttf" />
+    <Content Include="Assets\DejaVu-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <Resource Include="Assets\favicon-32.png" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="PDFsharp" Version="6.2.4" />
     <PackageReference Include="OxyPlot.Wpf" Version="2.1.2" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Net.Http" />
