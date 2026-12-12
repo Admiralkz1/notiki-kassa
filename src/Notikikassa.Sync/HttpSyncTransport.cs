@@ -18,7 +18,7 @@ namespace Notikikassa.Sync
     /// TLS 1.2 включается явно (на Windows 8.1 .NET 4.8 сам его не предлагает). Ответы CRM переводятся в
     /// SyncTransportException: подтверждённый отзыв — Revoked, всё сетевое и 5xx — Transient.
     /// </summary>
-    public class HttpSyncTransport : IReceiptTransport, ISyncTransport, ICatalogPhotoTransport, ISerializedAssignmentTransport, IDisposable
+    public class HttpSyncTransport : IPrintTransport, IReceiptTransport, ISyncTransport, ICatalogPhotoTransport, ISerializedAssignmentTransport, IDisposable
     {
         private readonly HttpClient _http;
 
@@ -66,13 +66,26 @@ namespace Notikikassa.Sync
             return result;
         }
 
-        public bool SupportsReceipts(SyncCredentials c)
+        public string SendPrintHistory(SyncCredentials c, string events)
+        {
+            if (!Supports(c, "print_history")) return null;
+            using var reader = new JsonTextReader(new System.IO.StringReader(events)) { DateParseHandling = DateParseHandling.None };
+            return Post(c.BaseUrl, "/api/pos/v1/receipts/print-events", c.Token, new JObject
+            {
+                ["version"] = 1, ["database_id"] = c.DatabaseId, ["terminal_code"] = c.TerminalCode,
+                ["events"] = JArray.Load(reader)
+            }).ToString(Formatting.None);
+        }
+
+        public bool SupportsReceipts(SyncCredentials c) => Supports(c, "receipts");
+
+        private bool Supports(SyncCredentials c, string capability)
         {
             var json = Send(HttpMethod.Get, c.BaseUrl, "/api/pos/v1/receipts/capabilities?database_id=" +
                 Uri.EscapeDataString(c.DatabaseId) + "&terminal_code=" + Uri.EscapeDataString(c.TerminalCode), c.Token, null);
             return json["database_id"]?.Type == JTokenType.String && (string)json["database_id"] == c.DatabaseId
                 && json["terminal_code"]?.Type == JTokenType.String && (string)json["terminal_code"] == c.TerminalCode
-                && json["receipts"] is JArray versions && versions.Any(v => v.Type == JTokenType.Integer && v.ToString() == "1");
+                && json[capability] is JArray versions && versions.Any(v => v.Type == JTokenType.Integer && v.ToString() == "1");
         }
 
         public string ReceiptStatus(SyncCredentials c, string[] uids) =>
