@@ -74,11 +74,13 @@ namespace Notikikassa.Data.Tests
         {
             using (var e = new Env())
             {
+                Assert.Equal(0, e.Scalar("UPDATE app_meta SET value='0' WHERE key='receipt_originals_suspended' RETURNING value"));
                 var backup = e.Backup.Create(BackupKind.Manual).LocalPath;
                 e.Shifts.Open(e.Owner, Money.Zero); e.Sell();
                 var r = e.Backup.Restore(backup, e.Owner.Id);
                 Assert.True(r.DatabaseReplaced);
                 Assert.False(r.IsPartial);
+                Assert.Equal(1, e.Scalar("SELECT value FROM app_meta WHERE key='receipt_originals_suspended'"));
                 Assert.False(File.Exists(e.Backup.StagedDbFile)); // подготовленный файл не остаётся
                 Assert.Equal(0, e.Scalar("SELECT COUNT(*) FROM sales"));
                 Assert.Equal(1, e.Scalar("SELECT COUNT(*) FROM audit_log WHERE action='backup_restored'"));
@@ -90,6 +92,7 @@ namespace Notikikassa.Data.Tests
         {
             using (var e = new Env())
             {
+                Assert.Equal(0, e.Scalar("UPDATE app_meta SET value='0' WHERE key='receipt_originals_suspended' RETURNING value"));
                 // Подготовленный файл при восстановлении — всегда база из копии (режим журнала DELETE), как здесь.
                 var zip = e.Backup.Create(BackupKind.Manual).LocalPath;
                 using (var archive = System.IO.Compression.ZipFile.OpenRead(zip))
@@ -100,9 +103,26 @@ namespace Notikikassa.Data.Tests
 
                 Assert.True(e.Backup.HasValidStagedDatabase());
                 e.Backup.CompleteInterruptedRestore();
+                Assert.Equal(1, e.Scalar("SELECT value FROM app_meta WHERE key='receipt_originals_suspended'"));
                 Assert.True(File.Exists(e.Paths.DbFile));
                 Assert.False(e.Backup.HasValidStagedDatabase());
                 Assert.Equal(1, e.Scalar("SELECT COUNT(*) FROM catalog_items"));
+            }
+        }
+
+        [Fact]
+        public void Failed_suspension_keeps_live_database()
+        {
+            using (var e = new Env())
+            {
+                e.Scalar("UPDATE app_meta SET value='0' WHERE key='receipt_originals_suspended'");
+                e.Scalar("CREATE TRIGGER skip_lock BEFORE UPDATE ON app_meta WHEN NEW.key='receipt_originals_suspended' BEGIN SELECT RAISE(IGNORE); END");
+                var backup = e.Backup.Create(BackupKind.Manual).LocalPath;
+                e.Shifts.Open(e.Owner, Money.Zero);
+                e.Sell();
+
+                Assert.Throws<InvalidOperationException>(() => e.Backup.Restore(backup, e.Owner.Id));
+                Assert.Equal(1, e.Scalar("SELECT COUNT(*) FROM sales"));
             }
         }
 

@@ -348,6 +348,8 @@ namespace Notikikassa.Data
             }
             SQLiteConnection.ClearAllPools();
 
+            SuspendOriginals(staged);
+
             // 3) Журналы старой базы после слияния пусты; удаляем их, чтобы они не применились к новой базе.
             foreach (var suffix in new[] { "-wal", "-shm" }) { var f = _paths.DbFile + suffix; if (File.Exists(f)) File.Delete(f); }
 
@@ -380,7 +382,35 @@ namespace Notikikassa.Data
         public void CompleteInterruptedRestore()
         {
             if (!HasValidStagedDatabase()) throw new ValidationException("Подготовленная база не найдена или повреждена.");
+            SuspendOriginals(StagedDbFile);
             File.Move(StagedDbFile, _paths.DbFile);
+        }
+
+        // Записываем запрет до замены, независимо от регистрации и последующей записи аудита.
+        // Перемещается только основной файл, поэтому изменения нельзя оставлять в WAL.
+        private static void SuspendOriginals(string staged)
+        {
+            var options = new SQLiteConnectionStringBuilder { DataSource = staged, FailIfMissing = true, Pooling = false };
+            using (var c = new SQLiteConnection(options.ConnectionString))
+            {
+                c.Open();
+                using (var cmd = c.CreateCommand())
+                {
+                    cmd.CommandText = "SELECT COALESCE(MAX(version),0) FROM schema_version";
+                    // Миграция 016 сама создаст флаг со значением 1 для старых архивов.
+                    if (Convert.ToInt64(cmd.ExecuteScalar()) < 16) return;
+                    cmd.CommandText = "PRAGMA journal_mode=DELETE";
+                    if (!string.Equals(Convert.ToString(cmd.ExecuteScalar()), "delete", StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("Не удалось подготовить журнал восстановленной базы.");
+                    cmd.CommandText = "PRAGMA synchronous=FULL";
+                    cmd.ExecuteNonQuery();
+                    cmd.CommandText = "INSERT INTO app_meta(key,value) VALUES('receipt_originals_suspended','1') ON CONFLICT(key) DO UPDATE SET value='1'";
+                    cmd.ExecuteNonQuery();
+                    cmd.CommandText = "SELECT value FROM app_meta WHERE key='receipt_originals_suspended'";
+                    if (Convert.ToString(cmd.ExecuteScalar()) != "1")
+                        throw new InvalidOperationException("Не удалось запретить печать оригиналов в восстановленной базе.");
+                }
+            }
         }
 
         private void WriteRestoreAudit(long? actorUserId, string zipPath)
