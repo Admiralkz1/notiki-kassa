@@ -72,12 +72,14 @@ namespace Notikikassa.Desktop
                         throw new InvalidOperationException("Не удалось создать резервную копию перед обновлением базы, обновление остановлено. Данные не изменены. " + ex.Message);
                     }
                 }
+                var freshDatabase = !File.Exists(paths.DbFile);
                 migrations.Migrate();
                 if (!migrations.IntegrityOk())
                     throw new InvalidOperationException("После обновления проверка целостности базы не пройдена. Восстановите данные из резервной копии «Перед обновлением».");
 
                 var users = new UserRepository(db);
                 var meta = new AppMetaRepository(db);
+                new ReceiptDevice(meta).OnStartup(freshDatabase);
                 var syncState = new SyncStateStore(meta);
                 var serializedAssignments = new SerializedAssignmentRepository(
                     db, new DpapiSerializedAssignmentSecretStore(paths.SerializedAssignmentSecretsFile));
