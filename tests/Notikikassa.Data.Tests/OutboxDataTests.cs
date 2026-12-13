@@ -73,6 +73,33 @@ namespace Notikikassa.Data.Tests
             public void Dispose() => T.Dispose();
         }
 
+        [Fact]
+        public void Catalog_history_uses_local_sales_and_refunds_without_new_events()
+        {
+            using (var e = new Env())
+            {
+                var src = new ImportSource(e.T.Db);
+                var empty = JObject.Parse(src.CatalogImportJson("db"))["history"];
+                Assert.Equal("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", (string)empty["sales"]["sha256"]);
+                e.Shifts.Open(e.Cashier, Money.Zero);
+                var sale = e.Sell(e.Cashier, 2);
+                e.Refunds.Refund(e.Owner, sale.Id, new[] { new RefundLineRequest { SaleItemId = sale.Items[0].Id, Quantity = 1 } }, "брак");
+                var before = e.Events().Count;
+                var history = JObject.Parse(src.CatalogImportJson("db"))["history"];
+                Assert.Equal(before, (int)history["through_seq"]);
+                Assert.Equal(1, (int)history["sales"]["count"]);
+                Assert.Equal(1, (int)history["refunds"]["count"]);
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                {
+                    string Hash(string line) => BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(line))).Replace("-", "").ToLowerInvariant();
+                    Assert.Equal(Hash(e.Scalar("SELECT uid FROM sales") + ":1000000\n"), (string)history["sales"]["sha256"]);
+                    Assert.Equal(Hash(e.Scalar("SELECT uid FROM refunds") + ":500000\n"), (string)history["refunds"]["sha256"]);
+                }
+                Assert.True(JToken.DeepEquals(history, JObject.Parse(src.CatalogImportJson("db"))["history"]));
+                Assert.Equal(before, e.Events().Count);
+            }
+        }
+
         private static JObject Payload(Dictionary<string, object> e) => JObject.Parse((string)e["payload"]);
 
         private sealed class ReceiptServer : IReceiptTransport

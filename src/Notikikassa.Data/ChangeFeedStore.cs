@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Data.SQLite;
 using System.Globalization;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using Newtonsoft.Json.Linq;
 using Notikikassa.Core.Domain;
 using Notikikassa.Core.Services;
@@ -229,11 +231,39 @@ namespace Notikikassa.Data
         private readonly Db _db;
         public ImportSource(Db db) { _db = db; }
 
+        // Hash source facts, not outbox rows. A missing historical event must be detectable.
+        private static JObject Digest(SQLiteConnection c, string query)
+        {
+            long count = 0;
+            using (var sha = SHA256.Create())
+            using (var cmd = Sql.Cmd(c, query))
+            using (var r = cmd.ExecuteReader())
+            {
+                while (r.Read())
+                {
+                    var bytes = Encoding.UTF8.GetBytes(r.GetString(0) + ":" + r.GetInt64(1).ToString(CultureInfo.InvariantCulture) + "\n");
+                    sha.TransformBlock(bytes, 0, bytes.Length, bytes, 0);
+                    count++;
+                }
+                sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+                return new JObject { ["count"] = count, ["sha256"] = BitConverter.ToString(sha.Hash).Replace("-", "").ToLowerInvariant() };
+            }
+        }
+
         public string CatalogImportJson(string databaseId)
         {
             var categories = new JArray(); var items = new JArray();
+            JObject history;
             using (var c = _db.Open())
+            using (var tx = c.BeginTransaction(System.Data.IsolationLevel.ReadCommitted))
             {
+                history = new JObject
+                {
+                    ["version"] = 1,
+                    ["through_seq"] = Sql.Scalar(c, "SELECT CAST(value AS INTEGER) FROM app_meta WHERE key='outbox_last_seq'"),
+                    ["sales"] = Digest(c, "SELECT uid,total_minor FROM sales ORDER BY uid COLLATE BINARY"),
+                    ["refunds"] = Digest(c, "SELECT uid,amount_minor FROM refunds ORDER BY uid COLLATE BINARY")
+                };
                 using (var cmd = Sql.Cmd(c, "SELECT uid,name,sort_order,is_active FROM categories ORDER BY id"))
                 using (var r = cmd.ExecuteReader())
                     while (r.Read())
@@ -248,8 +278,9 @@ namespace Notikikassa.Data
                             ["description"] = Tok(r, 4), ["sku"] = Tok(r, 5), ["barcode"] = Tok(r, 6), ["sale_price"] = r.GetInt64(7),
                             ["purchase_price"] = JValue.CreateNull(), ["is_active"] = r.GetInt64(9) == 1
                         });
+                tx.Commit();
             }
-            return new JObject { ["database_id"] = databaseId, ["categories"] = categories, ["items"] = items }.ToString(Newtonsoft.Json.Formatting.None);
+            return new JObject { ["database_id"] = databaseId, ["history"] = history, ["categories"] = categories, ["items"] = items }.ToString(Newtonsoft.Json.Formatting.None);
         }
 
         public string StaffImportJson(string databaseId)
