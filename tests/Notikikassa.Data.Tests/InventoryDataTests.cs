@@ -1,5 +1,6 @@
 using System;
 using System.Data.SQLite;
+using System.IO;
 using System.Linq;
 using Notikikassa.Core;
 using Notikikassa.Core.Domain;
@@ -142,6 +143,18 @@ namespace Notikikassa.Data.Tests
                 var refund = JObject.Parse(events.First(e => e.EventType == "refund.created").Payload);
                 Assert.True((bool)refund["items"][0]["restock"]);
             }
+        }
+
+        [Fact]
+        public void Physical_return_contract_fixture_matches_the_crm_v3_shape()
+        {
+            var contract = JObject.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "physical-return-v1.json")));
+            Assert.Equal("refund.physical_received", (string)contract["type"]);
+            Assert.Equal(3, (int)contract["schema_version"]);
+            var payload = (JObject)contract["payload"];
+            Assert.Equal((string)contract["entity_uid"], (string)payload["return_uid"]);
+            Assert.Equal(new[] { "return_uid", "refund_uid", "original_sale_uid", "user_uid", "sale_item_uid", "refund_item_uid", "instance_uid", "reason", "received_at" },
+                payload.Properties().Select(p => p.Name).ToArray());
         }
 
         [Fact]
