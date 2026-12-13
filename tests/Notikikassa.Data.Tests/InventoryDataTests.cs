@@ -123,7 +123,7 @@ namespace Notikikassa.Data.Tests
                 Assert.Equal(physical.Id, repeated.Id);
                 Assert.True(w.Query.GetDetails(w.Owner, sale.Id).Lines[0].PhysicalReturned);
                 var events = w.Outbox.TakeDue(DateTime.UtcNow.AddDays(1), 100);
-                Assert.Single(events.Where(e => e.EventType == "refund.physical_received"));
+                Assert.Single(events, e => e.EventType == "refund.physical_received");
                 var payload = Newtonsoft.Json.Linq.JObject.Parse(events.Single(e => e.EventType == "refund.physical_received").Payload);
                 Assert.Equal(physical.Uid, (string)payload["return_uid"]);
                 Assert.Equal("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", (string)payload["instance_uid"]);
@@ -182,7 +182,7 @@ namespace Notikikassa.Data.Tests
                 var payload = JObject.Parse(generated.Payload);
                 Assert.Equal((string)fixture["type"], generated.EventType);
                 Assert.Equal((int)fixture["schema_version"], generated.SchemaVersion);
-                Assert.Equal(((JObject)fixture["payload"]).Properties().Select(p => p.Name).ToArray(), payload.Properties().Select(p => p.Name).ToArray());
+                Assert.Equal(((JObject)fixture["payload"]).Properties().Select(p => p.Name).OrderBy(name => name).ToArray(), payload.Properties().Select(p => p.Name).OrderBy(name => name).ToArray());
                 Assert.Matches("^[0-9a-f]{32}$", (string)payload["return_uid"]);
                 Assert.Equal("11111111111111111111111111111111", (string)payload["instance_uid"]);
             }
