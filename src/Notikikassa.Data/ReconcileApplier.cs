@@ -137,10 +137,13 @@ namespace Notikikassa.Data
                         foreach (var i in (JArray)p["items"])
                         {
                             var item = (JObject)i;
-                            Exec(c, @"INSERT INTO sale_items(uid,sale_id,catalog_item_id,item_name_snapshot,item_type_snapshot,sku_snapshot,quantity,unit_price_minor,unit_cost_minor,line_total_minor)
-                                      VALUES(@u,@s,@ci,@n,@ty,@sku,@q,@p,@co,@lt)",
+                            Exec(c, @"INSERT INTO sale_items(uid,sale_id,catalog_item_id,item_name_snapshot,item_type_snapshot,sku_snapshot,quantity,unit_price_minor,unit_cost_minor,line_total_minor,
+                                                                  instance_uid,inventory_code,serial_number,assignment_uid,assignment_generation,capability_proof)
+                                      VALUES(@u,@s,@ci,@n,@ty,@sku,@q,@p,@co,@lt,@instance,@code,@serial,@assignment,@generation,@proof)",
                                 "@u", S(item, "item_uid"), "@s", saleId, "@ci", CatalogItem(c, item), "@n", S(item, "name"), "@ty", S(item, "type") == "service" ? "service" : "product",
-                                "@sku", S(item, "sku"), "@q", L(item, "quantity"), "@p", L(item, "unit_price"), "@co", LN(item, "unit_cost"), "@lt", L(item, "line_total"));
+                                "@sku", S(item, "sku"), "@q", L(item, "quantity"), "@p", L(item, "unit_price"), "@co", LN(item, "unit_cost"), "@lt", L(item, "line_total"),
+                                "@instance", S(item, "instance_uid"), "@code", S(item, "inventory_code"), "@serial", S(item, "serial_number"),
+                                "@assignment", S(item, "assignment_uid"), "@generation", LN(item, "assignment_generation"), "@proof", S(item, "capability_proof"));
                         }
                         return;
                     }
