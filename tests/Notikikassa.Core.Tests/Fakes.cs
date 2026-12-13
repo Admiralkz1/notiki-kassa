@@ -4,6 +4,7 @@ using System.Linq;
 using Notikikassa.Core;
 using Notikikassa.Core.Abstractions;
 using Notikikassa.Core.Domain;
+using Notikikassa.Core.Services;
 
 namespace Notikikassa.Core.Tests
 {
@@ -116,6 +117,7 @@ namespace Notikikassa.Core.Tests
     public class FakeSaleStore : ISaleQueryRepository, IRefundRepository
     {
         public List<Refund> Refunds = new List<Refund>();
+        public List<PhysicalReturn> PhysicalReturns = new List<PhysicalReturn>();
         private readonly FakeSales _sales; private readonly FakeUsers _users; private readonly FakeItems _catalog;
         public FakeSaleStore(FakeSales sales, FakeUsers users, FakeItems catalog) { _sales = sales; _users = users; _catalog = catalog; }
 
@@ -145,12 +147,24 @@ namespace Notikikassa.Core.Tests
                 d.Lines.Add(new SaleLineDetails
                 {
                     Item = i,
-                    RefundedQuantity = Refunds.Where(r => r.OriginalSaleId == saleId).SelectMany(r => r.Items).Where(ri => ri.SaleItemId == i.Id).Sum(ri => ri.Quantity)
+                    RefundedQuantity = Refunds.Where(r => r.OriginalSaleId == saleId).SelectMany(r => r.Items).Where(ri => ri.SaleItemId == i.Id).Sum(ri => ri.Quantity),
+                    PhysicalReturned = Refunds.Where(r => r.OriginalSaleId == saleId).SelectMany(r => r.Items).Any(ri => ri.SaleItemId == i.Id && PhysicalReturns.Any(pr => pr.RefundItemId == ri.Id))
                 });
             d.Refunds.AddRange(Refunds.Where(r => r.OriginalSaleId == saleId));
             return d;
         }
 
         public void Create(Refund r, AuditRecord audit = null) { r.Id = Refunds.Count + 1; Refunds.Add(r); }
+
+        public PhysicalReturn ReceivePhysical(long saleItemId, long userId, string reason, DateTime receivedAt, AuditRecord audit = null)
+        {
+            var refundItem = Refunds.SelectMany(r => r.Items).FirstOrDefault(ri => ri.SaleItemId == saleItemId && ri.Quantity > 0);
+            if (refundItem == null) throw new ValidationException("Строка возврата не найдена.");
+            var existing = PhysicalReturns.FirstOrDefault(pr => pr.RefundItemId == refundItem.Id);
+            if (existing != null) return existing;
+            var result = new PhysicalReturn { Id = PhysicalReturns.Count + 1, Uid = Guid.NewGuid().ToString("N"), RefundItemId = refundItem.Id, UserId = userId, Reason = reason, ReceivedAt = receivedAt };
+            PhysicalReturns.Add(result);
+            return result;
+        }
     }
 }

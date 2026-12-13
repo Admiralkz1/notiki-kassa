@@ -120,7 +120,7 @@ namespace Notikikassa.Data.Tests
                 var physical = w.Refunds.ReceivePhysical(w.Owner, line.Id, "товар получен позже");
                 var repeated = w.Refunds.ReceivePhysical(w.Owner, line.Id, "повторная кнопка");
                 Assert.Equal(physical.Id, repeated.Id);
-                Assert.True(w.Query.GetDetails(sale.Id).Lines[0].PhysicalReturned);
+                Assert.True(w.Query.GetDetails(w.Owner, sale.Id).Lines[0].PhysicalReturned);
                 var events = w.Outbox.TakeDue(DateTime.UtcNow.AddDays(1), 100);
                 Assert.Single(events.Where(e => e.EventType == "refund.physical_received"));
                 var payload = Newtonsoft.Json.Linq.JObject.Parse(events.Single(e => e.EventType == "refund.physical_received").Payload);
