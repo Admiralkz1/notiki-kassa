@@ -123,6 +123,8 @@ namespace Notikikassa.Core.Abstractions
     {
         /// <summary>Атомарно; внутри транзакции повторно проверяет лимит возврата по строкам (иначе ValidationException и откат) и пишет аудит.</summary>
         void Create(Refund refund, AuditRecord audit = null);
+        /// <summary>Атомарно фиксирует физическую приёмку ранее оплаченного серийного возврата.</summary>
+        PhysicalReturn ReceivePhysical(long saleItemId, long userId, string reason, DateTime receivedAt, AuditRecord audit = null);
     }
 }
 

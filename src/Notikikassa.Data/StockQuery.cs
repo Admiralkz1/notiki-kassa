@@ -35,6 +35,10 @@ namespace Notikikassa.Data
                                     JOIN sale_items si ON si.id = ri.sale_item_id JOIN catalog_items c2 ON c2.id = si.catalog_item_id
                                     JOIN sync_outbox o ON o.entity_uid = r.uid AND o.event_type = 'refund.created'
                                     WHERE ri.restock = 1 AND " + string.Format(Central, "c2") + @" = ss.item_uid AND o.seq > ss.through_seq), 0)
+                          + COALESCE((SELECT SUM(ri.quantity) FROM physical_returns pr JOIN refund_items ri ON ri.id = pr.refund_item_id
+                                    JOIN sale_items si ON si.id = ri.sale_item_id JOIN catalog_items c2 ON c2.id = si.catalog_item_id
+                                    JOIN sync_outbox o ON o.entity_uid = pr.uid AND o.event_type = 'refund.physical_received'
+                                    WHERE " + string.Format(Central, "c2") + @" = ss.item_uid AND o.seq > ss.through_seq), 0)
                         FROM catalog_items ci JOIN stock_snapshots ss ON ss.item_uid = " + string.Format(Central, "ci") + @"
                         WHERE ci.id IN (" + list + ")";
 

@@ -1,4 +1,6 @@
 using System;
+using System.Data.SQLite;
+using System.IO;
 using System.Linq;
 using Notikikassa.Core;
 using Notikikassa.Core.Domain;
@@ -98,6 +100,37 @@ namespace Notikikassa.Data.Tests
         }
 
         [Fact]
+        public void A_serial_physical_return_is_separate_from_money_and_idempotent()
+        {
+            using (var w = new World())
+            {
+                var sale = w.Sell(1);
+                var line = sale.Items[0];
+                using (var c = w.T.Db.Open())
+                using (var cmd = c.CreateCommand())
+                {
+                    cmd.CommandText = "UPDATE sale_items SET instance_uid=@uid,inventory_code=@code,serial_number=@serial WHERE id=@id";
+                    cmd.Parameters.AddWithValue("@uid", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+                    cmd.Parameters.AddWithValue("@code", "QR-SERIAL-1");
+                    cmd.Parameters.AddWithValue("@serial", "SN-1");
+                    cmd.Parameters.AddWithValue("@id", line.Id);
+                    cmd.ExecuteNonQuery();
+                }
+                w.Refunds.Refund(w.Owner, sale.Id, new[] { new RefundLineRequest { SaleItemId = line.Id, Quantity = 1 } }, "деньги отдельно");
+
+                var physical = w.Refunds.ReceivePhysical(w.Owner, line.Id, "товар получен позже");
+                var repeated = w.Refunds.ReceivePhysical(w.Owner, line.Id, "повторная кнопка");
+                Assert.Equal(physical.Id, repeated.Id);
+                Assert.True(w.Query.GetDetails(w.Owner, sale.Id).Lines[0].PhysicalReturned);
+                var events = w.Outbox.TakeDue(DateTime.UtcNow.AddDays(1), 100);
+                Assert.Single(events.Where(e => e.EventType == "refund.physical_received"));
+                var payload = Newtonsoft.Json.Linq.JObject.Parse(events.Single(e => e.EventType == "refund.physical_received").Payload);
+                Assert.Equal(physical.Uid, (string)payload["return_uid"]);
+                Assert.Equal("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", (string)payload["instance_uid"]);
+            }
+        }
+
+        [Fact]
         public void The_refund_event_carries_the_restock_flag_in_protocol_v3()
         {
             using (var w = new World())
@@ -110,6 +143,18 @@ namespace Notikikassa.Data.Tests
                 var refund = JObject.Parse(events.First(e => e.EventType == "refund.created").Payload);
                 Assert.True((bool)refund["items"][0]["restock"]);
             }
+        }
+
+        [Fact]
+        public void Physical_return_contract_fixture_matches_the_crm_v3_shape()
+        {
+            var contract = JObject.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "physical-return-v1.json")));
+            Assert.Equal("refund.physical_received", (string)contract["type"]);
+            Assert.Equal(3, (int)contract["schema_version"]);
+            var payload = (JObject)contract["payload"];
+            Assert.Equal((string)contract["entity_uid"], (string)payload["return_uid"]);
+            Assert.Equal(new[] { "return_uid", "refund_uid", "original_sale_uid", "user_uid", "sale_item_uid", "refund_item_uid", "instance_uid", "reason", "received_at" },
+                payload.Properties().Select(p => p.Name).ToArray());
         }
 
         [Fact]

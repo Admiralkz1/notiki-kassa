@@ -1,0 +1,16 @@
+{
+  "type": "refund.physical_received",
+  "schema_version": 3,
+  "entity_uid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "payload": {
+    "return_uid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "refund_uid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "original_sale_uid": "cccccccccccccccccccccccccccccccc",
+    "user_uid": "dddddddddddddddddddddddddddddddd",
+    "sale_item_uid": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "refund_item_uid": "ffffffffffffffffffffffffffffffff",
+    "instance_uid": "11111111111111111111111111111111",
+    "reason": "товар принят после отдельного возврата денег",
+    "received_at": "2026-12-13T10:00:00.000Z"
+  }
+}

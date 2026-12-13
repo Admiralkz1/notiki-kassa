@@ -78,5 +78,15 @@ namespace Notikikassa.Core.Services
             if (lines.Count == 0) throw new ValidationException("Продажа уже полностью возвращена.");
             return Refund(actor, saleId, lines, reason);
         }
+
+        public PhysicalReturn ReceivePhysical(User actor, long saleItemId, string reason)
+        {
+            Permissions.Require(actor, Permission.Refund);
+            reason = (reason ?? "").Trim();
+            if (reason.Length == 0) throw new ValidationException("Укажите основание физической приёмки.");
+
+            return _refunds.ReceivePhysical(saleItemId, actor.Id, reason, _clock.UtcNow,
+                new AuditRecord { UserId = actor.Id, Action = "refund_physical_received", EntityType = "physical_return", CreatedAt = _clock.UtcNow });
+        }
     }
 }

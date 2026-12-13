@@ -54,6 +54,8 @@ namespace Notikikassa.Desktop.ViewModels
         public bool Restock { get; set; }
         public bool IsProduct => Line.Item.ItemTypeSnapshot == ItemType.Product;
         public Visibility RestockVisibility => IsProduct ? Visibility.Visible : Visibility.Collapsed;
+        public string PhysicalText => Line.Item.InstanceUid == null ? "" : (Line.PhysicalReturned ? "Физически принят" : "Физически не принят");
+        public Visibility PhysicalVisibility => Line.CanReceivePhysical ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public class SalesHistoryViewModel : ViewModelBase
@@ -116,6 +118,7 @@ namespace Notikikassa.Desktop.ViewModels
         public RelayCommand ResetCommand { get; }
         public RelayCommand RefundCommand { get; }
         public RelayCommand RefundAllCommand { get; }
+        public ParamCommand PhysicalReturnCommand { get; }
         /// <summary>«Вернуть всё»: вернуть и товары на склад. Решает кассир; по умолчанию нет.</summary>
         public bool RestockAll { get; set; }
 
@@ -142,6 +145,7 @@ namespace Notikikassa.Desktop.ViewModels
             });
             RefundCommand = new RelayCommand(() => DoRefund(false), () => !_busy);
             RefundAllCommand = new RelayCommand(() => DoRefund(true), () => !_busy);
+            PhysicalReturnCommand = new ParamCommand(p => DoPhysicalReturn((RefundLineViewModel)p), p => !_busy);
 
             foreach (var c in _ctx.Catalog.ListCategories(_user, includeInactive: true)) Categories.Add(c);
             foreach (var i in _ctx.Catalog.Search(_user, "", null, includeInactive: true)) Items.Add(i);
@@ -216,6 +220,24 @@ namespace Notikikassa.Desktop.ViewModels
                 var saleId = _details.Sale.Id;
                 var refund = all ? _ctx.Refunds.RefundFull(_user, saleId, Reason, RestockAll) : _ctx.Refunds.Refund(_user, saleId, lines, Reason);
                 Info = $"Возврат на {refund.Amount} оформлен."; Error = null; Reason = "";
+                Reload();
+            }
+            catch (ValidationException ex) { Error = ex.Message; Info = null; }
+            finally { _busy = false; }
+        }
+
+        private void DoPhysicalReturn(RefundLineViewModel line)
+        {
+            if (_busy || line == null || !line.Line.CanReceivePhysical) return;
+            var reason = string.IsNullOrWhiteSpace(Reason) ? "Физический возврат товара" : Reason.Trim();
+            if (MessageBox.Show($"Подтвердить физическую приёмку «{line.Name}» по продаже {_details.Sale.SaleNumber}?\nДеньги уже возвращены отдельной операцией.",
+                    "Физический возврат", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            try
+            {
+                _busy = true;
+                _ctx.Refunds.ReceivePhysical(_user, line.Line.Item.Id, reason);
+                Info = "Физический возврат принят и поставлен в очередь CRM. Денежная операция не создавалась.";
+                Error = null; Reason = "";
                 Reload();
             }
             catch (ValidationException ex) { Error = ex.Message; Info = null; }

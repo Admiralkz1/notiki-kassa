@@ -16,6 +16,16 @@ namespace Notikikassa.Core.Domain
         public bool Restock { get; set; }
     }
 
+    public sealed class PhysicalReturn
+    {
+        public long Id { get; set; }
+        public string Uid { get; set; }
+        public long RefundItemId { get; set; }
+        public long UserId { get; set; }
+        public string Reason { get; set; }
+        public DateTime ReceivedAt { get; set; }
+    }
+
     public class Refund
     {
         public long Id { get; set; }

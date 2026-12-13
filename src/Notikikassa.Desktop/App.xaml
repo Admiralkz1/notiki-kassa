@@ -670,8 +670,10 @@
                       <TextBlock Text="Вернуть, шт.:" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="14"/>
                       <TextBox Width="60" Text="{Binding ReturnQty}" Margin="0" TextAlignment="Center"/>
                     </StackPanel>
-                    <CheckBox Content="Вернуть товар на склад" IsChecked="{Binding Restock}" Margin="0,4,0,0" FontSize="13" Visibility="{Binding RestockVisibility}"
-                              ToolTip="Отметьте, если товар исправен и снова пойдёт в продажу. Возврат денег сам товар на склад не возвращает."/>
+                    <CheckBox Content="Физически получен сейчас" IsChecked="{Binding Restock}" Margin="0,4,0,0" FontSize="13" Visibility="{Binding RestockVisibility}"
+                              ToolTip="Отметьте только если товар уже принят. Возврат денег сам товар на склад не возвращает."/>
+                    <TextBlock Text="{Binding PhysicalText}" Foreground="#B00020" FontSize="13" Margin="0,4,0,0"/>
+                    <Button Content="Принять физический возврат" Command="{Binding DataContext.PhysicalReturnCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" Visibility="{Binding PhysicalVisibility}" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Border>
               </DataTemplate></ItemsControl.ItemTemplate>

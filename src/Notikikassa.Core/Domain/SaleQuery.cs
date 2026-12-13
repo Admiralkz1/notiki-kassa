@@ -109,7 +109,9 @@ namespace Notikikassa.Core.Domain
     {
         public SaleItem Item { get; set; }
         public int RefundedQuantity { get; set; }
+        public bool PhysicalReturned { get; set; }
         public int RemainingQuantity => Item.Quantity - RefundedQuantity;
+        public bool CanReceivePhysical => Item.InstanceUid != null && RefundedQuantity > 0 && !PhysicalReturned;
     }
 
     public class SaleDetails

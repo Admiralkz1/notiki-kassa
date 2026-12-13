@@ -130,9 +130,9 @@ namespace Notikikassa.Data.Tests
             }
         }
 
-        private static ReconcileEvent Ev(long seq, string type, string entity, JObject payload, string at = "2026-11-26T10:00:00.000Z") => new ReconcileEvent
+        private static ReconcileEvent Ev(long seq, string type, string entity, JObject payload, string at = "2026-11-26T10:00:00.000Z", int schemaVersion = 1) => new ReconcileEvent
         {
-            EventUid = Guid.NewGuid().ToString(), Seq = seq, Type = type, SchemaVersion = 1, EntityUid = entity, OccurredAt = DateTime.Parse(at).ToUniversalTime(),
+            EventUid = Guid.NewGuid().ToString(), Seq = seq, Type = type, SchemaVersion = schemaVersion, EntityUid = entity, OccurredAt = DateTime.Parse(at).ToUniversalTime(),
             PayloadJson = payload.ToString(Newtonsoft.Json.Formatting.None), PayloadSha256 = "orig", Status = "accepted"
         };
 
@@ -168,6 +168,143 @@ namespace Notikikassa.Data.Tests
                 Assert.EndsWith("0002", next.SaleNumber);
                 Assert.Equal(3, e.Count("SELECT MAX(seq) FROM sync_outbox"));
                 Assert.Equal(1, e.Count("SELECT COUNT(*) FROM audit_log WHERE action='restored_from_crm'"));
+            }
+        }
+
+        [Fact]
+        public void Reconciliation_restores_a_restocked_refund_as_a_physical_return_and_is_idempotent()
+        {
+            using (var e = new Env())
+            {
+                var shiftUid = Identity.NewUid();
+                var saleUid = Identity.NewUid();
+                var saleItemUid = Identity.NewUid();
+                var refundUid = Identity.NewUid();
+                var refundItemUid = Identity.NewUid();
+                var number = SaleNumber.Format(new DateTime(2026, 11, 26, 10, 0, 0, DateTimeKind.Utc).ToLocalTime(), 1, "");
+                var events = new List<ReconcileEvent>
+                {
+                    Ev(1, "shift.opened", shiftUid, new JObject { ["shift_uid"] = shiftUid, ["cashier_uid"] = e.Cashier.Uid, ["opening_amount"] = 0, ["opened_at"] = "2026-11-26T09:30:00.000Z", ["opened_via"] = "local" }),
+                    Ev(2, "sale.completed", saleUid, new JObject
+                    {
+                        ["sale_uid"] = saleUid, ["sale_number"] = number, ["shift_uid"] = shiftUid, ["cashier_uid"] = e.Cashier.Uid,
+                        ["subtotal"] = 500000, ["discount_bp"] = 0, ["discount"] = 0, ["total"] = 500000, ["payment_method"] = "cash", ["completed_at"] = "2026-11-26T10:00:00.000Z",
+                        ["items"] = new JArray { new JObject { ["item_uid"] = saleItemUid, ["catalog_item_uid"] = e.ItemUid, ["name"] = "Мышь", ["type"] = "product",
+                            ["sku"] = "M185", ["quantity"] = 1, ["unit_price"] = 500000, ["unit_cost"] = null, ["line_total"] = 500000 } }
+                    }),
+                    Ev(3, "refund.created", refundUid, new JObject
+                    {
+                        ["refund_uid"] = refundUid, ["original_sale_uid"] = saleUid, ["user_uid"] = e.Owner.Uid, ["shift_uid"] = null,
+                        ["reason"] = "товар получен вместе с возвратом", ["amount"] = 500000, ["payment_method"] = "cash",
+                        ["items"] = new JArray { new JObject { ["item_uid"] = refundItemUid, ["sale_item_uid"] = saleItemUid, ["quantity"] = 1, ["amount"] = 500000, ["restock"] = true } }
+                    })
+                };
+
+                var store = new ReconcileApplier(e.T.Db);
+                Assert.Empty(store.ApplyPage(events, new List<long[]>()) );
+                Assert.Equal(1, e.Count("SELECT COUNT(*) FROM physical_returns"));
+                Assert.Equal(1, e.Count("SELECT COUNT(*) FROM physical_returns pr JOIN refund_items ri ON ri.id=pr.refund_item_id WHERE ri.restock=1"));
+
+                // Повтор той же страницы не создаёт второй факт физической приёмки.
+                Assert.Empty(store.ApplyPage(events, new List<long[]>()) );
+                Assert.Equal(1, e.Count("SELECT COUNT(*) FROM physical_returns"));
+            }
+        }
+
+        [Fact]
+        public void Reconciliation_restores_serial_identity_so_physical_receipt_can_be_sent_once()
+        {
+            using (var e = new Env())
+            {
+                var shiftUid = Identity.NewUid();
+                var saleUid = Identity.NewUid();
+                var saleItemUid = Identity.NewUid();
+                var instanceUid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+                var inventoryCode = "QR-SERIAL-RESTORED";
+                var serialNumber = "SN-RESTORE-0001";
+                var assignmentUid = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+                var capabilityProof = new string('c', 64);
+                var number = SaleNumber.Format(new DateTime(2026, 11, 26, 10, 0, 0, DateTimeKind.Utc).ToLocalTime(), 1, "");
+                var sale = Ev(2, "sale.completed", saleUid, new JObject
+                {
+                    ["sale_uid"] = saleUid, ["sale_number"] = number, ["shift_uid"] = shiftUid, ["cashier_uid"] = e.Cashier.Uid,
+                    ["subtotal"] = 500000, ["discount_bp"] = 0, ["discount"] = 0, ["total"] = 500000, ["payment_method"] = "cash", ["completed_at"] = "2026-11-26T10:00:00.000Z",
+                    ["items"] = new JArray { new JObject
+                    {
+                        ["item_uid"] = saleItemUid, ["catalog_item_uid"] = e.ItemUid, ["name"] = "Серийная мышь", ["type"] = "product",
+                        ["sku"] = "M185-SN", ["quantity"] = 1, ["unit_price"] = 500000, ["unit_cost"] = 350000, ["line_total"] = 500000,
+                        ["instance_uid"] = instanceUid, ["inventory_code"] = inventoryCode, ["serial_number"] = serialNumber,
+                        ["assignment_uid"] = assignmentUid, ["assignment_generation"] = 7, ["capability_proof"] = capabilityProof
+                    } }
+                }, schemaVersion: 3);
+                var store = new ReconcileApplier(e.T.Db);
+                var restore = new List<ReconcileEvent>
+                {
+                    Ev(1, "shift.opened", shiftUid, new JObject
+                    {
+                        ["shift_uid"] = shiftUid, ["cashier_uid"] = e.Cashier.Uid, ["opening_amount"] = 0,
+                        ["opened_at"] = "2026-11-26T09:30:00.000Z", ["opened_via"] = "local"
+                    }),
+                    sale
+                };
+                Assert.Empty(store.ApplyPage(restore, new List<long[]>()));
+                // Finish the restore checkpoint before allowing new local operations. This
+                // advances the outbox sequence beyond the restored sale (seq 2).
+                store.Complete(2, new List<long[]>());
+
+                var saleId = e.Count("SELECT id FROM sales WHERE uid='" + saleUid + "'");
+                var restoredLine = new SaleQueryRepository(e.T.Db).GetDetails(saleId).Lines.Single().Item;
+                Assert.Equal(instanceUid, restoredLine.InstanceUid);
+                Assert.Equal(inventoryCode, restoredLine.InventoryCode);
+                Assert.Equal(serialNumber, restoredLine.SerialNumber);
+                using (var c = e.T.Db.Open())
+                using (var cmd = c.CreateCommand())
+                {
+                    cmd.CommandText = "SELECT assignment_uid,assignment_generation,capability_proof FROM sale_items WHERE uid=@uid";
+                    cmd.Parameters.AddWithValue("@uid", saleItemUid);
+                    using (var reader = cmd.ExecuteReader())
+                    {
+                        Assert.True(reader.Read());
+                        Assert.Equal(assignmentUid, reader.GetString(0));
+                        Assert.Equal(7, reader.GetInt32(1));
+                        Assert.Equal(capabilityProof, reader.GetString(2));
+                    }
+                }
+
+                var shift = e.ShiftRepo.GetByUid(shiftUid);
+                var refunds = new RefundRepository(e.T.Db);
+                var financialRefund = new Refund
+                {
+                    OriginalSaleId = saleId, UserId = e.Cashier.Id, ShiftId = shift.Id, Reason = "Деньги возвращены",
+                    Amount = new Money(500000), PaymentMethod = PaymentMethod.Cash, CreatedAt = e.Clock.UtcNow
+                };
+                financialRefund.Items.Add(new RefundItem { SaleItemId = restoredLine.Id, Quantity = 1, Amount = new Money(500000) });
+                refunds.Create(financialRefund);
+
+                var physical = refunds.ReceivePhysical(restoredLine.Id, e.Cashier.Id, "Экземпляр физически получен", e.Clock.UtcNow);
+                var afterReceipt = new SaleQueryRepository(e.T.Db).GetDetails(saleId).Lines.Single();
+                Assert.Equal(instanceUid, afterReceipt.Item.InstanceUid);
+                Assert.True(afterReceipt.PhysicalReturned);
+                Assert.False(afterReceipt.CanReceivePhysical);
+
+                var physicalEvent = new OutboxRepository(e.T.Db).TakeDue(DateTime.UtcNow.AddDays(1), 100)
+                    .Single(x => x.EventType == "refund.physical_received");
+                var payload = JObject.Parse(physicalEvent.Payload);
+                Assert.Equal(physical.Uid, (string)payload["return_uid"]);
+                Assert.Equal(instanceUid, (string)payload["instance_uid"]);
+
+                // CRM's already accepted event comes back during restore reconciliation. Its
+                // sequence and event uid match the local outbox row, so no second receipt is made.
+                var replay = new ReconcileEvent
+                {
+                    EventUid = physicalEvent.EventUid, Seq = physicalEvent.Seq, Type = physicalEvent.EventType,
+                    SchemaVersion = physicalEvent.SchemaVersion, EntityUid = physicalEvent.EntityUid, UserUid = physicalEvent.UserUid,
+                    OccurredAt = physicalEvent.OccurredAt, PayloadJson = physicalEvent.Payload, PayloadSha256 = physicalEvent.PayloadSha256,
+                    Status = "accepted"
+                };
+                Assert.Empty(store.ApplyPage(new List<ReconcileEvent> { replay }, new List<long[]>()));
+                Assert.Equal(1, e.Count("SELECT COUNT(*) FROM physical_returns"));
+                Assert.True(new SaleQueryRepository(e.T.Db).GetDetails(saleId).Lines.Single().PhysicalReturned);
             }
         }
 
