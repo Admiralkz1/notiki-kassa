@@ -235,7 +235,7 @@ namespace Notikikassa.Data.Tests
                         ["sku"] = "M185-SN", ["quantity"] = 1, ["unit_price"] = 500000, ["unit_cost"] = 350000, ["line_total"] = 500000,
                         ["instance_uid"] = instanceUid, ["inventory_code"] = inventoryCode, ["serial_number"] = serialNumber,
                         ["assignment_uid"] = assignmentUid, ["assignment_generation"] = 7, ["capability_proof"] = capabilityProof
-                    }]
+                    } }
                 }, schemaVersion: 3);
                 var store = new ReconcileApplier(e.T.Db);
                 var restore = new List<ReconcileEvent>
