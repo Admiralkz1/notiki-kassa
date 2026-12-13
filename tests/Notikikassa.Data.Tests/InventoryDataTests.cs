@@ -158,6 +158,37 @@ namespace Notikikassa.Data.Tests
         }
 
         [Fact]
+        public void Generated_physical_return_event_has_the_shared_contract_shape()
+        {
+            using (var w = new World())
+            {
+                var sale = w.Sell(1);
+                var line = sale.Items[0];
+                using (var c = w.T.Db.Open())
+                using (var cmd = c.CreateCommand())
+                {
+                    cmd.CommandText = "UPDATE sale_items SET instance_uid=@uid,inventory_code=@code,serial_number=@serial WHERE id=@id";
+                    cmd.Parameters.AddWithValue("@uid", "11111111111111111111111111111111");
+                    cmd.Parameters.AddWithValue("@code", "QR-CONTRACT-1");
+                    cmd.Parameters.AddWithValue("@serial", "SN-CONTRACT-1");
+                    cmd.Parameters.AddWithValue("@id", line.Id);
+                    cmd.ExecuteNonQuery();
+                }
+                w.Refunds.Refund(w.Owner, sale.Id, new[] { new RefundLineRequest { SaleItemId = line.Id, Quantity = 1 } }, "деньги отдельно");
+                w.Refunds.ReceivePhysical(w.Owner, line.Id, "товар принят позже");
+
+                var generated = w.Outbox.TakeDue(DateTime.UtcNow.AddDays(1), 100).Single(e => e.EventType == "refund.physical_received");
+                var fixture = JObject.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "physical-return-v1.json")));
+                var payload = JObject.Parse(generated.Payload);
+                Assert.Equal((string)fixture["type"], generated.EventType);
+                Assert.Equal((int)fixture["schema_version"], generated.SchemaVersion);
+                Assert.Equal(((JObject)fixture["payload"]).Properties().Select(p => p.Name).ToArray(), payload.Properties().Select(p => p.Name).ToArray());
+                Assert.Matches("^[0-9a-f]{32}$", (string)payload["return_uid"]);
+                Assert.Equal("11111111111111111111111111111111", (string)payload["instance_uid"]);
+            }
+        }
+
+        [Fact]
         public void Unknown_stock_is_not_shown_and_an_unstocked_good_has_no_info()
         {
             using (var w = new World())
