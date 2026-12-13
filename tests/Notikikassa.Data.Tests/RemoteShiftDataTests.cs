@@ -248,6 +248,9 @@ namespace Notikikassa.Data.Tests
                     sale
                 };
                 Assert.Empty(store.ApplyPage(restore, new List<long[]>()));
+                // Finish the restore checkpoint before allowing new local operations. This
+                // advances the outbox sequence beyond the restored sale (seq 2).
+                store.Complete(2, new List<long[]>());
 
                 var saleId = e.Count("SELECT id FROM sales WHERE uid='" + saleUid + "'");
                 var restoredLine = new SaleQueryRepository(e.T.Db).GetDetails(saleId).Lines.Single().Item;
