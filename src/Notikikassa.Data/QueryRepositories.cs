@@ -94,7 +94,9 @@ namespace Notikikassa.Data
                 }
 
                 using (var cmd = Sql.Cmd(c, @"SELECT si.id,si.catalog_item_id,si.item_name_snapshot,si.item_type_snapshot,si.sku_snapshot,si.quantity,si.unit_price_minor,si.unit_cost_minor,si.line_total_minor,
-                                                     COALESCE((SELECT SUM(ri.quantity) FROM refund_items ri WHERE ri.sale_item_id = si.id), 0), si.uid
+                                                     COALESCE((SELECT SUM(ri.quantity) FROM refund_items ri WHERE ri.sale_item_id = si.id), 0), si.uid,
+                                                     si.instance_uid,si.inventory_code,si.serial_number,
+                                                     EXISTS(SELECT 1 FROM refund_items pri JOIN physical_returns pr ON pr.refund_item_id = pri.id WHERE pri.sale_item_id = si.id)
                                               FROM sale_items si WHERE si.sale_id=@id ORDER BY si.id", "@id", saleId))
                 using (var r = cmd.ExecuteReader())
                     while (r.Read())
@@ -105,9 +107,10 @@ namespace Notikikassa.Data
                                 Id = r.GetInt64(0), SaleId = saleId, CatalogItemId = r.GetInt64(1), ItemNameSnapshot = r.GetString(2),
                                 ItemTypeSnapshot = r.GetString(3) == "service" ? ItemType.Service : ItemType.Product, SkuSnapshot = Db.Str(r.GetValue(4)),
                                 Quantity = r.GetInt32(5), UnitPrice = new Money(r.GetInt64(6)), UnitCost = r.IsDBNull(7) ? (Money?)null : new Money(r.GetInt64(7)),
-                                LineTotal = new Money(r.GetInt64(8)), Uid = Db.Str(r.GetValue(10))
+                                LineTotal = new Money(r.GetInt64(8)), Uid = Db.Str(r.GetValue(10)), InstanceUid = Db.Str(r.GetValue(11)),
+                                InventoryCode = Db.Str(r.GetValue(12)), SerialNumber = Db.Str(r.GetValue(13))
                             },
-                            RefundedQuantity = r.GetInt32(9)
+                            RefundedQuantity = r.GetInt32(9), PhysicalReturned = r.GetInt32(14) == 1
                         });
 
                 using (var cmd = Sql.Cmd(c, "SELECT id,user_id,shift_id,reason,amount_minor,payment_method,created_at,uid FROM refunds WHERE original_sale_id=@id ORDER BY created_at,id", "@id", saleId))
@@ -166,6 +169,7 @@ namespace Notikikassa.Data
                             "@uid", i.Uid, "@r", refund.Id, "@si", i.SaleItemId, "@q", i.Quantity, "@a", i.Amount.Minor, "@rs", i.Restock ? 1 : 0))
                             cmd.ExecuteNonQuery();
                         i.RefundId = refund.Id;
+                        if (i.Restock) AddPhysical(c, Sql.LastId(c), refund.UserId, refund.Reason, refund.CreatedAt);
                     }
                     AuditWriter.Write(c, audit, refund.Id); // в той же транзакции
                     SyncEventBuilder.Refund(c, refund.Id);
@@ -180,5 +184,70 @@ namespace Notikikassa.Data
                 }
             }
         }
+
+        public PhysicalReturn ReceivePhysical(long saleItemId, long userId, string reason, DateTime receivedAt, AuditRecord audit = null)
+        {
+            using (var c = _db.Open())
+            {
+                using (var begin = Sql.Cmd(c, "BEGIN IMMEDIATE")) begin.ExecuteNonQuery();
+                try
+                {
+                    KassaGuard.Check(c, KassaOperation.Refund, audit);
+                    PhysicalReturn existingResult = null;
+                    using (var existing = Sql.Cmd(c, @"SELECT pr.id,pr.uid,pr.refund_item_id,pr.user_id,pr.reason,pr.received_at
+                                                       FROM physical_returns pr JOIN refund_items ri ON ri.id=pr.refund_item_id
+                                                       WHERE ri.sale_item_id=@si ORDER BY pr.id DESC LIMIT 1", "@si", saleItemId))
+                    using (var reader = existing.ExecuteReader())
+                    {
+                        if (reader.Read()) existingResult = MapPhysical(reader);
+                    }
+                    if (existingResult != null)
+                    {
+                        using (var commit = Sql.Cmd(c, "COMMIT")) commit.ExecuteNonQuery();
+                        return existingResult;
+                    }
+
+                    long refundItemId;
+                    using (var find = Sql.Cmd(c, @"SELECT ri.id
+                        FROM refund_items ri JOIN sale_items si ON si.id=ri.sale_item_id
+                        LEFT JOIN physical_returns pr ON pr.refund_item_id=ri.id
+                        WHERE ri.sale_item_id=@si AND si.instance_uid IS NOT NULL AND ri.quantity=1 AND pr.id IS NULL
+                        ORDER BY ri.id DESC LIMIT 1", "@si", saleItemId))
+                    {
+                        var found = find.ExecuteScalar();
+                        if (found == null || found is DBNull) throw new ValidationException("Сначала оформите возврат денег за этот серийный экземпляр.");
+                        refundItemId = Convert.ToInt64(found);
+                    }
+
+                    var physicalUid = Identity.NewUid();
+                    using (var insert = Sql.Cmd(c, @"INSERT INTO physical_returns(uid,refund_item_id,user_id,reason,received_at)
+                                                     VALUES(@u,@ri,@by,@r,@at)", "@u", physicalUid, "@ri", refundItemId, "@by", userId, "@r", reason, "@at", Db.Iso(receivedAt)))
+                        insert.ExecuteNonQuery();
+                    var physicalId = Sql.LastId(c);
+                    AuditWriter.Write(c, audit, physicalId);
+                    SyncEventBuilder.PhysicalReturn(c, physicalId);
+                    using (var commit = Sql.Cmd(c, "COMMIT")) commit.ExecuteNonQuery();
+                    return new PhysicalReturn { Id = physicalId, Uid = physicalUid, RefundItemId = refundItemId, UserId = userId, Reason = reason, ReceivedAt = receivedAt };
+                }
+                catch
+                {
+                    try { using (var rb = Sql.Cmd(c, "ROLLBACK")) rb.ExecuteNonQuery(); } catch { }
+                    throw;
+                }
+            }
+        }
+
+        private static void AddPhysical(SQLiteConnection c, long refundItemId, long userId, string reason, DateTime at)
+        {
+            var uid = Identity.NewUid();
+            using (var cmd = Sql.Cmd(c, "INSERT INTO physical_returns(uid,refund_item_id,user_id,reason,received_at) VALUES(@u,@ri,@by,@r,@at)",
+                "@u", uid, "@ri", refundItemId, "@by", userId, "@r", reason, "@at", Db.Iso(at))) cmd.ExecuteNonQuery();
+        }
+
+        private static PhysicalReturn MapPhysical(SQLiteDataReader reader) => new PhysicalReturn
+        {
+            Id = reader.GetInt64(0), Uid = reader.GetString(1), RefundItemId = reader.GetInt64(2), UserId = reader.GetInt64(3),
+            Reason = reader.GetString(4), ReceivedAt = Db.ParseIso(reader.GetValue(5))
+        };
     }
 }

@@ -19,6 +19,7 @@ namespace Notikikassa.Data
         public const string CashMovementRecorded = "cash_movement.recorded";
         public const string SaleCompleted = "sale.completed";
         public const string RefundCreated = "refund.created";
+        public const string PhysicalReturnReceived = "refund.physical_received";
         public const string ShiftCloseRequested = "shift.close_requested";
         public const string ShiftCloseRequestCancelled = "shift.close_request_cancelled";
         public const string ShiftCountRecorded = "shift.count_recorded";

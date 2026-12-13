@@ -219,5 +219,27 @@ namespace Notikikassa.Data
             ReceiptWriter.Refund(c, refundId, payload, createdAt, historical);
             OutboxWriter.Enqueue(c, SyncEventTypes.RefundCreated, refundUid, userUid, Db.ParseIso(createdAt), payload);
         }
+
+        public static void PhysicalReturn(SQLiteConnection c, long physicalReturnId)
+        {
+            using (var cmd = Sql.Cmd(c, @"SELECT pr.uid,pr.user_id,pr.reason,pr.received_at,rf.uid,s.uid,si.uid,si.instance_uid,ri.uid
+                                         FROM physical_returns pr JOIN refund_items ri ON ri.id=pr.refund_item_id
+                                         JOIN refunds rf ON rf.id=ri.refund_id JOIN sales s ON s.id=rf.original_sale_id
+                                         JOIN sale_items si ON si.id=ri.sale_item_id
+                                         WHERE pr.id=@id", "@id", physicalReturnId))
+            using (var r = cmd.ExecuteReader())
+            {
+                if (!r.Read()) throw new InvalidOperationException("Физический возврат не найден для события.");
+                var physicalUid = r.GetString(0);
+                var payload = new JObject
+                {
+                    ["return_uid"] = physicalUid, ["refund_uid"] = r.GetString(4), ["original_sale_uid"] = r.GetString(5),
+                    ["user_uid"] = OutboxWriter.Uid(c, "users", r.GetInt64(1)),
+                    ["sale_item_uid"] = r.GetString(6), ["instance_uid"] = r.IsDBNull(7) ? JValue.CreateNull() : (JToken)r.GetString(7),
+                    ["refund_item_uid"] = r.GetString(8), ["reason"] = r.GetString(2), ["received_at"] = r.GetString(3)
+                };
+                OutboxWriter.Enqueue(c, SyncEventTypes.PhysicalReturnReceived, physicalUid, OutboxWriter.Uid(c, "users", r.GetInt64(1)), Db.ParseIso(r.GetString(3)), payload);
+            }
+        }
     }
 }

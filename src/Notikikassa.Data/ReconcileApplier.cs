@@ -158,11 +158,18 @@ namespace Notikikassa.Data
                         foreach (var i in (JArray)p["items"])
                         {
                             var item = (JObject)i;
-                            Exec(c, "INSERT INTO refund_items(uid,refund_id,sale_item_id,quantity,amount_minor) VALUES(@u,@r,@si,@q,@a)",
-                                "@u", S(item, "item_uid"), "@r", refundId, "@si", Need(c, "sale_items", S(item, "sale_item_uid"), "строка продажи"), "@q", L(item, "quantity"), "@a", L(item, "amount"));
+                            Exec(c, "INSERT INTO refund_items(uid,refund_id,sale_item_id,quantity,amount_minor,restock) VALUES(@u,@r,@si,@q,@a,@rs)",
+                                "@u", S(item, "item_uid"), "@r", refundId, "@si", Need(c, "sale_items", S(item, "sale_item_uid"), "строка продажи"), "@q", L(item, "quantity"), "@a", L(item, "amount"), "@rs", item["restock"] != null && item["restock"].Type == JTokenType.Boolean && (bool)item["restock"] ? 1 : 0);
                         }
                         return;
                     }
+
+                case "refund.physical_received":
+                    if (Id(c, "physical_returns", S(p, "return_uid")) != null) return;
+                    var refundItem = Need(c, "refund_items", S(p, "refund_item_uid"), "строка возврата");
+                    Exec(c, "INSERT INTO physical_returns(uid,refund_item_id,user_id,reason,received_at) VALUES(@u,@ri,@by,@r,@at)",
+                        "@u", S(p, "return_uid"), "@ri", refundItem, "@by", Need(c, "users", S(p, "user_uid"), "сотрудник"), "@r", S(p, "reason"), "@at", S(p, "received_at") ?? occurredAt);
+                    return;
 
                 case "shift.close_requested":
                     if (Id(c, "shift_close_requests", S(p, "request_uid")) != null) return;

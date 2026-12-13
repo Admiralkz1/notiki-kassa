@@ -1,4 +1,5 @@
 using System;
+using System.Data.SQLite;
 using System.Linq;
 using Notikikassa.Core;
 using Notikikassa.Core.Domain;
@@ -94,6 +95,37 @@ namespace Notikikassa.Data.Tests
 
                 w.Refunds.Refund(w.Owner, sale.Id, new[] { new RefundLineRequest { SaleItemId = line.Id, Quantity = 2, Restock = true } }, "исправен");
                 Assert.Equal(8, w.Stock().OnHand);
+            }
+        }
+
+        [Fact]
+        public void A_serial_physical_return_is_separate_from_money_and_idempotent()
+        {
+            using (var w = new World())
+            {
+                var sale = w.Sell(1);
+                var line = sale.Items[0];
+                using (var c = w.T.Db.Open())
+                using (var cmd = c.CreateCommand())
+                {
+                    cmd.CommandText = "UPDATE sale_items SET instance_uid=@uid,inventory_code=@code,serial_number=@serial WHERE id=@id";
+                    cmd.Parameters.AddWithValue("@uid", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+                    cmd.Parameters.AddWithValue("@code", "QR-SERIAL-1");
+                    cmd.Parameters.AddWithValue("@serial", "SN-1");
+                    cmd.Parameters.AddWithValue("@id", line.Id);
+                    cmd.ExecuteNonQuery();
+                }
+                w.Refunds.Refund(w.Owner, sale.Id, new[] { new RefundLineRequest { SaleItemId = line.Id, Quantity = 1 } }, "деньги отдельно");
+
+                var physical = w.Refunds.ReceivePhysical(w.Owner, line.Id, "товар получен позже");
+                var repeated = w.Refunds.ReceivePhysical(w.Owner, line.Id, "повторная кнопка");
+                Assert.Equal(physical.Id, repeated.Id);
+                Assert.True(w.Query.GetDetails(sale.Id).Lines[0].PhysicalReturned);
+                var events = w.Outbox.TakeDue(DateTime.UtcNow.AddDays(1), 100);
+                Assert.Single(events.Where(e => e.EventType == "refund.physical_received"));
+                var payload = Newtonsoft.Json.Linq.JObject.Parse(events.Single(e => e.EventType == "refund.physical_received").Payload);
+                Assert.Equal(physical.Uid, (string)payload["return_uid"]);
+                Assert.Equal("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", (string)payload["instance_uid"]);
             }
         }
 
