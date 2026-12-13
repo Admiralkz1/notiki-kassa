@@ -148,10 +148,19 @@ namespace Notikikassa.Data
                 case "refund.created":
                     {
                         var refundUid = S(p, "refund_uid");
-                        if (Id(c, "refunds", refundUid) != null) return;
+                        // A v2/v3 refund with restock=true means that the physical item was
+                        // received together with the money refund.  Older restore code only
+                        // recreated refund_items, so repair that fact even when the refund row
+                        // is already present (the operation is still idempotent).
+                        if (Id(c, "refunds", refundUid) != null)
+                        {
+                            EnsureRestockedPhysicalReturns(c, refundUid, occurredAt);
+                            return;
+                        }
                         var shiftUid = S(p, "shift_uid");
+                        var userId = Need(c, "users", S(p, "user_uid"), "сотрудник");
                         Exec(c, "INSERT INTO refunds(uid,original_sale_id,user_id,shift_id,reason,amount_minor,payment_method,created_at) VALUES(@u,@sale,@us,@s,@r,@a,@pm,@c)",
-                            "@u", refundUid, "@sale", Need(c, "sales", S(p, "original_sale_uid"), "продажа"), "@us", Need(c, "users", S(p, "user_uid"), "сотрудник"),
+                            "@u", refundUid, "@sale", Need(c, "sales", S(p, "original_sale_uid"), "продажа"), "@us", userId,
                             "@s", shiftUid == null ? null : (object)Need(c, "kassa_shifts", shiftUid, "смена"), "@r", S(p, "reason"), "@a", L(p, "amount"),
                             "@pm", S(p, "payment_method"), "@c", occurredAt);
                         var refundId = Sql.LastId(c);
@@ -161,6 +170,7 @@ namespace Notikikassa.Data
                             Exec(c, "INSERT INTO refund_items(uid,refund_id,sale_item_id,quantity,amount_minor,restock) VALUES(@u,@r,@si,@q,@a,@rs)",
                                 "@u", S(item, "item_uid"), "@r", refundId, "@si", Need(c, "sale_items", S(item, "sale_item_uid"), "строка продажи"), "@q", L(item, "quantity"), "@a", L(item, "amount"), "@rs", item["restock"] != null && item["restock"].Type == JTokenType.Boolean && (bool)item["restock"] ? 1 : 0);
                         }
+                        EnsureRestockedPhysicalReturns(c, refundUid, occurredAt);
                         return;
                     }
 
@@ -226,6 +236,25 @@ namespace Notikikassa.Data
         }
 
         private static string S(JObject p, string key) { var t = p[key]; return t == null || t.Type == JTokenType.Null ? null : (string)t; }
+
+        private static void EnsureRestockedPhysicalReturns(SQLiteConnection c, string refundUid, string occurredAt)
+        {
+            var pending = new List<Tuple<long, long, string>>();
+            using (var cmd = Sql.Cmd(c, @"SELECT ri.id, r.user_id, r.reason
+                                          FROM refund_items ri
+                                          JOIN refunds r ON r.id = ri.refund_id
+                                          WHERE r.uid=@u AND ri.restock=1
+                                            AND NOT EXISTS (SELECT 1 FROM physical_returns pr WHERE pr.refund_item_id=ri.id)", "@u", refundUid))
+            using (var reader = cmd.ExecuteReader())
+            {
+                while (reader.Read())
+                    pending.Add(Tuple.Create(reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2)));
+            }
+
+            foreach (var item in pending)
+                Exec(c, "INSERT INTO physical_returns(uid,refund_item_id,user_id,reason,received_at) VALUES(@u,@ri,@by,@r,@at)",
+                    "@u", Identity.NewUid(), "@ri", item.Item1, "@by", item.Item2, "@r", item.Item3, "@at", occurredAt);
+        }
 
         private static long L(JObject p, string key)
         {

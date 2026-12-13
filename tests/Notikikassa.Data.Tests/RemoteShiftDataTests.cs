@@ -172,6 +172,46 @@ namespace Notikikassa.Data.Tests
         }
 
         [Fact]
+        public void Reconciliation_restores_a_restocked_refund_as_a_physical_return_and_is_idempotent()
+        {
+            using (var e = new Env())
+            {
+                var shiftUid = Identity.NewUid();
+                var saleUid = Identity.NewUid();
+                var saleItemUid = Identity.NewUid();
+                var refundUid = Identity.NewUid();
+                var refundItemUid = Identity.NewUid();
+                var number = SaleNumber.Format(new DateTime(2026, 11, 26, 10, 0, 0, DateTimeKind.Utc).ToLocalTime(), 1, "");
+                var events = new List<ReconcileEvent>
+                {
+                    Ev(1, "shift.opened", shiftUid, new JObject { ["shift_uid"] = shiftUid, ["cashier_uid"] = e.Cashier.Uid, ["opening_amount"] = 0, ["opened_at"] = "2026-11-26T09:30:00.000Z", ["opened_via"] = "local" }),
+                    Ev(2, "sale.completed", saleUid, new JObject
+                    {
+                        ["sale_uid"] = saleUid, ["sale_number"] = number, ["shift_uid"] = shiftUid, ["cashier_uid"] = e.Cashier.Uid,
+                        ["subtotal"] = 500000, ["discount_bp"] = 0, ["discount"] = 0, ["total"] = 500000, ["payment_method"] = "cash", ["completed_at"] = "2026-11-26T10:00:00.000Z",
+                        ["items"] = new JArray { new JObject { ["item_uid"] = saleItemUid, ["catalog_item_uid"] = e.ItemUid, ["name"] = "Мышь", ["type"] = "product",
+                            ["sku"] = "M185", ["quantity"] = 1, ["unit_price"] = 500000, ["unit_cost"] = null, ["line_total"] = 500000 } }
+                    }),
+                    Ev(3, "refund.created", refundUid, new JObject
+                    {
+                        ["refund_uid"] = refundUid, ["original_sale_uid"] = saleUid, ["user_uid"] = e.Owner.Uid, ["shift_uid"] = null,
+                        ["reason"] = "товар получен вместе с возвратом", ["amount"] = 500000, ["payment_method"] = "cash",
+                        ["items"] = new JArray { new JObject { ["item_uid"] = refundItemUid, ["sale_item_uid"] = saleItemUid, ["quantity"] = 1, ["amount"] = 500000, ["restock"] = true } }
+                    })
+                };
+
+                var store = new ReconcileApplier(e.T.Db);
+                Assert.Empty(store.ApplyPage(events, new List<long[]>()) );
+                Assert.Equal(1, e.Count("SELECT COUNT(*) FROM physical_returns"));
+                Assert.Equal(1, e.Count("SELECT COUNT(*) FROM physical_returns pr JOIN refund_items ri ON ri.id=pr.refund_item_id WHERE ri.restock=1"));
+
+                // Повтор той же страницы не создаёт второй факт физической приёмки.
+                Assert.Empty(store.ApplyPage(events, new List<long[]>()) );
+                Assert.Equal(1, e.Count("SELECT COUNT(*) FROM physical_returns"));
+            }
+        }
+
+        [Fact]
         public void An_event_depending_on_a_lost_one_is_skipped_only_when_there_is_a_gap_before_it()
         {
             using (var e = new Env())
