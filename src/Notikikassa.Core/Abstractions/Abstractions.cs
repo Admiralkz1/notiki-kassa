@@ -89,6 +89,7 @@ namespace Notikikassa.Core.Abstractions
         /// </summary>
         void Close(Shift shift, AuditRecord audit = null);
         /// <summary>Сумма наличных продаж смены.</summary>
+        IList<PaymentTotals> PaymentBreakdown(long shiftId);
         Money CashSalesTotal(long shiftId);
         /// <summary>Атомарно: смена должна быть открыта; для изъятия внутри транзакции проверяется остаток; пишет аудит.</summary>
         long AddMovement(CashMovement m, AuditRecord audit = null);

@@ -44,6 +44,13 @@ namespace Notikikassa.Core.Services
             var count = sales.Select(s => s.SaleId).Distinct().Count();
             return new OverviewStats
             {
+                Payments = PaymentMethods.Selectable.Concat(sales.Select(x => x.Method)).Concat(refunds.Select(x => x.Method))
+                    .Distinct().Select(method => new PaymentTotals
+                    {
+                        Method = method,
+                        Sales = Sum(sales.Where(x => x.Method == method).Select(x => x.LineTotal)),
+                        Refunds = Sum(refunds.Where(x => x.Method == method).Select(x => x.Amount))
+                    }).ToList(),
                 Revenue = revenue, SalesCount = count, Units = sales.Sum(s => s.Quantity),
                 RefundsCount = refunds.Select(r => r.RefundId).Distinct().Count(), RefundsAmount = refunded,
                 RefundedUnits = refunds.Sum(r => r.Quantity), NetRevenue = revenue - refunded,

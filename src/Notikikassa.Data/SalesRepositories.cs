@@ -354,6 +354,22 @@ namespace Notikikassa.Data
             }
         }
 
+        public System.Collections.Generic.IList<PaymentTotals> PaymentBreakdown(long shiftId)
+        {
+            var totals = new System.Collections.Generic.List<PaymentTotals>();
+            using (var c = _db.Open())
+            using (var cmd = Sql.Cmd(c, @"SELECT payment_method, SUM(paid), SUM(returned) FROM (
+                SELECT payment_method, total_minor AS paid, 0 AS returned FROM sales WHERE shift_id=@s AND status='completed'
+                UNION ALL
+                SELECT payment_method, 0, amount_minor FROM refunds WHERE shift_id=@s
+            ) GROUP BY payment_method", "@s", shiftId))
+            using (var r = cmd.ExecuteReader())
+                while (r.Read())
+                    totals.Add(new PaymentTotals { Method = SaleRepository.ParseMethod(r.GetString(0)),
+                        Sales = new Money(r.GetInt64(1)), Refunds = new Money(r.GetInt64(2)) });
+            return totals;
+        }
+
         public Money CashSalesTotal(long shiftId)
         {
             using (var c = _db.Open())

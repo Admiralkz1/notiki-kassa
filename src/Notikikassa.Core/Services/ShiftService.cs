@@ -1,3 +1,4 @@
+using System.Linq;
 using Notikikassa.Core.Abstractions;
 using Notikikassa.Core.Domain;
 using Notikikassa.Core.Security;
@@ -48,6 +49,18 @@ namespace Notikikassa.Core.Services
         }
 
         /// <summary>Ожидаемые наличные = начальная + наличные продажи + внесения − изъятия − возвраты наличными.</summary>
+        public System.Collections.Generic.IList<PaymentTotals> Payments(User actor, long shiftId)
+        {
+            Permissions.Require(actor, Permission.CreateSale);
+            var all = CanSeeExpectedBeforeClose(actor);
+            if (!all && _shifts.GetOpenForUser(actor.Id)?.Id != shiftId)
+                throw new AccessDeniedException(Permission.ViewAllSales);
+            var rows = _shifts.PaymentBreakdown(shiftId);
+            return PaymentMethods.Selectable.Concat(rows.Select(r => r.Method)).Distinct()
+                .Where(m => all || m != PaymentMethod.Cash)
+                .Select(m => rows.FirstOrDefault(r => r.Method == m) ?? new PaymentTotals { Method = m }).ToList();
+        }
+
         public Money Expected(Shift s) =>
             s.OpeningAmount + _shifts.CashSalesTotal(s.Id)
             + _shifts.MovementsTotal(s.Id, CashMovementType.CashIn)

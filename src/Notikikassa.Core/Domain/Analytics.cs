@@ -49,8 +49,18 @@ namespace Notikikassa.Core.Domain
         public string Text => Value.HasValue ? Value.Value.ToString() + (IsPartial ? " (частично)" : "") : "Не рассчитана";
     }
 
+    public class PaymentTotals
+    {
+        public PaymentMethod Method { get; set; }
+        public string Title => PaymentMethods.Title(Method);
+        public Money Sales { get; set; }
+        public Money Refunds { get; set; }
+        public Money Net => Sales - Refunds;
+    }
+
     public class OverviewStats
     {
+        public IList<PaymentTotals> Payments { get; set; }
         public Money Revenue { get; set; }
         public int SalesCount { get; set; }
         public int Units { get; set; }
