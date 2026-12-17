@@ -130,6 +130,7 @@ namespace Notikikassa.Data.Tests
             Assert.True(hb.ReconcileRequired);
             Assert.Equal(new long[] { 3, 4 }, hb.OpenGaps[0]);
             Assert.Equal(5, (long)JObject.Parse(h.LastBody)["local_max_seq"]);
+            Assert.True((bool)JObject.Parse(h.LastBody)["supports_serialized_v3"]);
         }
     
         [Fact]

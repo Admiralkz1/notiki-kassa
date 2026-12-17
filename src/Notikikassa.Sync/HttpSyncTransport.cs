@@ -51,6 +51,7 @@ namespace Notikikassa.Sync
             var json = Post(c.BaseUrl, "/api/pos/v1/heartbeat", c.Token, new JObject
             {
                 ["database_id"] = c.DatabaseId, ["app_version"] = c.AppVersion, ["schema"] = c.Schema,
+                ["supports_serialized_v3"] = true,
                 ["local_max_seq"] = r.LocalMaxSeq, ["pending"] = r.Pending, ["last_error"] = Cut(r.LastError, 2000),
                 ["reconciled_max_seq"] = r.ReconciledMaxSeq.HasValue ? (JToken)r.ReconciledMaxSeq.Value : JValue.CreateNull()
             });
