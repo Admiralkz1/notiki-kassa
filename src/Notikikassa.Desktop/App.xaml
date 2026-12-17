@@ -412,10 +412,24 @@
       </Grid>
     </DataTemplate>
 
+    <DataTemplate x:Key="PaymentBreakdown">
+      <StackPanel Margin="0,4,0,10">
+        <TextBlock Text="По способам оплаты" FontWeight="Bold" FontSize="15" Margin="0,0,0,4"/>
+        <DataGrid ItemsSource="{Binding}" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" FontSize="14" MaxHeight="190">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="Способ" Binding="{Binding Title}" Width="*"/>
+            <DataGridTextColumn Header="Продажи" Binding="{Binding Sales}" Width="Auto"/>
+            <DataGridTextColumn Header="Возвраты" Binding="{Binding Refunds}" Width="Auto"/>
+            <DataGridTextColumn Header="Итого" Binding="{Binding Net}" Width="Auto"/>
+          </DataGrid.Columns>
+        </DataGrid>
+      </StackPanel>
+    </DataTemplate>
     <DataTemplate DataType="{x:Type vm:ShiftViewModel}">
       <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Width="460" HorizontalAlignment="Left">
         <TextBlock Text="Смена" FontSize="24" FontWeight="Bold" Margin="0,0,0,8"/>
         <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Margin="0,0,0,16"/>
+        <ContentControl Content="{Binding Payments}" ContentTemplate="{StaticResource PaymentBreakdown}" Visibility="{Binding MovementVisibility}"/>
         <TextBlock Text="{Binding AmountLabel}" Visibility="{Binding AmountVisibility}"/>
         <TextBox Text="{Binding Amount, UpdateSourceTrigger=PropertyChanged}" Visibility="{Binding AmountVisibility}"/>
         <TextBlock Style="{StaticResource Err}" Text="{Binding Error}"/>
@@ -445,7 +459,16 @@
 
         <StackPanel Visibility="{Binding OwnerVisibility}" Margin="0,24,0,0">
           <TextBlock Text="Смены всех сотрудников" FontWeight="Bold" Margin="0,0,0,4"/>
-          <ItemsControl ItemsSource="{Binding AllShifts}"><ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" FontSize="14" TextWrapping="Wrap" Margin="0,2"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+          <ItemsControl ItemsSource="{Binding AllShifts}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Expander IsExpanded="{Binding Expanded, Mode=TwoWay}" Margin="0,3">
+                  <Expander.Header><TextBlock Width="415" Text="{Binding Title}" FontSize="14" TextWrapping="Wrap"/></Expander.Header>
+                  <ContentControl Content="{Binding Payments}" ContentTemplate="{StaticResource PaymentBreakdown}"/>
+                </Expander>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
         </StackPanel>
       </StackPanel></ScrollViewer>
     </DataTemplate>
@@ -549,6 +572,7 @@
                 <StackPanel Margin="4"><TextBlock Text="Средний чек" Foreground="Gray"/><TextBlock Text="{Binding AverageText}" FontSize="22" FontWeight="Bold"/></StackPanel>
                 <StackPanel Margin="4"><TextBlock Text="Валовая прибыль (ориентировочно)" Foreground="Gray" TextWrapping="Wrap"/><TextBlock Text="{Binding ProfitText}" FontSize="18" FontWeight="Bold"/></StackPanel>
               </UniformGrid>
+              <ContentControl DockPanel.Dock="Top" Content="{Binding Payments}" ContentTemplate="{StaticResource PaymentBreakdown}"/>
               <oxy:PlotView Model="{Binding OverviewPlot}" MinHeight="300"/>
             </DockPanel>
           </TabItem>

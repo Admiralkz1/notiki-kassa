@@ -64,6 +64,14 @@ namespace Notikikassa.Data.Tests
                 Assert.Equal(2, d.Lines[0].RemainingQuantity);
                 Assert.Equal("Айдар", d.CashierName);
                 Assert.Single(d.Refunds);
+                var methods = e.Shifts.Payments(e.Owner, sale.ShiftId);
+                var transfer = methods.Single(p => p.Method == PaymentMethod.KaspiTransfer);
+                Assert.Equal(Money.FromTenge(15000), transfer.Sales);
+                Assert.Equal(Money.FromTenge(5000), transfer.Refunds);
+                Assert.Equal(Money.FromTenge(10000), transfer.Net);
+                Assert.Equal(Money.Zero, methods.Single(p => p.Method == PaymentMethod.Qr).Net);
+                Assert.DoesNotContain(e.Shifts.Payments(e.Cashier, sale.ShiftId), p => p.Method == PaymentMethod.Cash);
+                Assert.Throws<AccessDeniedException>(() => e.Shifts.Payments(e.Cashier, sale.ShiftId + 1));
 
                 e.Refunds.RefundFull(e.Owner, sale.Id, "остаток");
                 Assert.Equal(RefundStatus.Full, e.Query.GetDetails(e.Owner, sale.Id).Status);
