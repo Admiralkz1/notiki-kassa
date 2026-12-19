@@ -140,6 +140,36 @@ namespace Notikikassa.Data.Tests
         }
 
         [Fact]
+        public void History_crosses_batch_boundaries_without_reordering_ties_or_replaying_existing_events()
+        {
+            using (var e = new Env())
+            {
+                e.Shifts.Open(e.Cashier, Money.FromTenge(1000));
+                var ids = new List<long>();
+                for (var i = 0; i < HistoryBackfill.BatchSize * 2 + 1; i++)
+                    ids.Add(e.Sell(e.Cashier).Id);
+                using (var c = e.T.Db.Open())
+                using (var cmd = c.CreateCommand())
+                {
+                    cmd.CommandText = "DELETE FROM sync_outbox WHERE event_type='sale.completed'";
+                    cmd.ExecuteNonQuery();
+                }
+                var backfill = new HistoryBackfill(e.T.Db);
+                Assert.Equal(ids.Count, backfill.Run());
+                Assert.Equal(0, backfill.Run());
+                var actual = new List<long>();
+                using (var c = e.T.Db.Open())
+                using (var cmd = c.CreateCommand())
+                {
+                    cmd.CommandText = "SELECT s.id FROM sync_outbox o JOIN sales s ON s.uid=o.entity_uid WHERE o.event_type='sale.completed' ORDER BY o.seq";
+                    using (var reader = cmd.ExecuteReader())
+                        while (reader.Read()) actual.Add(reader.GetInt64(0));
+                }
+                Assert.Equal(ids.ToArray(), actual.ToArray());
+            }
+        }
+
+        [Fact]
         public void History_from_before_the_outbox_is_queued_once_in_chronological_order()
         {
             using (var e = new Env())
