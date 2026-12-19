@@ -11,10 +11,9 @@ using Notikikassa.Desktop.Services;
 
 namespace Notikikassa.Desktop.ViewModels
 {
-    public class ItemRow
+    public class ItemRow : ThumbnailRow
     {
         public CatalogItem Item { get; set; }
-        public System.Windows.Media.ImageSource Thumb { get; set; }
         public string Name => Item.IsActive ? Item.Name : Item.Name + " (отключено)";
         public string PriceText => Item.SalePrice.ToString();
         public string Subtitle => (Item.Type == ItemType.Service ? "Услуга" : "Товар") + (string.IsNullOrEmpty(Item.Sku) ? "" : " · " + Item.Sku);
@@ -78,7 +77,11 @@ namespace Notikikassa.Desktop.ViewModels
             Pager.Load(page, () => _ctx.Browser.Page(_user, text, category, page, false), hits =>
             {
                 foreach (var hit in hits)
-                    Items.Add(new ItemRow { Item = hit.Item, Thumb = _ctx.Images.LoadThumb(hit.Item.ImagePath) });
+                {
+                    var row = new ItemRow { Item = hit.Item };
+                    Items.Add(row);
+                    row.LoadImage(_ctx.Images, hit.Item.ImagePath, Pager.ImageToken);
+                }
             }, message => Error = message);
         }
 

@@ -1,5 +1,8 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Media.Imaging;
 using Notikikassa.Core.Services;
 
@@ -27,6 +30,30 @@ namespace Notikikassa.Desktop.Services
         }
 
         public string ThumbPath(string name) => Path.Combine(_dir, "thumb_" + Path.GetFileNameWithoutExtension(name) + ".png");
+
+        // Image names are immutable; keep at most 64 small frozen bitmaps on x86.
+        private readonly Dictionary<string, BitmapImage> _thumbs = new Dictionary<string, BitmapImage>();
+        private readonly Queue<string> _order = new Queue<string>();
+        private readonly SemaphoreSlim _decoder = new SemaphoreSlim(1, 1);
+
+        public async Task<BitmapImage> ThumbnailAsync(string name, CancellationToken token)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            await _decoder.WaitAsync(token);
+            try
+            {
+                if (_thumbs.TryGetValue(name, out var cached)) return cached;
+                var image = await Task.Run(() => LoadThumb(name), token);
+                if (image != null && image.PixelHeight <= 320)
+                {
+                    if (_order.Count >= 64) _thumbs.Remove(_order.Dequeue());
+                    _thumbs.Add(name, image);
+                    _order.Enqueue(name);
+                }
+                return image;
+            }
+            finally { _decoder.Release(); }
+        }
 
         public BitmapImage LoadThumb(string name)
         {
