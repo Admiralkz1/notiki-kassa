@@ -66,7 +66,14 @@ namespace Notikikassa.Data
         }
 
         // ================= создание =================
+        private readonly object _operationGate = new object();
+
         public BackupResult Create(BackupKind kind)
+        {
+            lock (_operationGate) return CreateCore(kind);
+        }
+
+        private BackupResult CreateCore(BackupKind kind)
         {
             Directory.CreateDirectory(_paths.Backups); Directory.CreateDirectory(_paths.Temp);
             var work = Path.Combine(_paths.Temp, Guid.NewGuid().ToString("N"));
@@ -283,6 +290,11 @@ namespace Notikikassa.Data
         /// После вызова приложение нужно перезапустить (миграции доведут старую схему до текущей при старте).
         /// </summary>
         public RestoreResult Restore(string zipPath, long? actorUserId = null)
+        {
+            lock (_operationGate) return RestoreCore(zipPath, actorUserId);
+        }
+
+        private RestoreResult RestoreCore(string zipPath, long? actorUserId)
         {
             Directory.CreateDirectory(_paths.Temp);
             var work = Path.Combine(_paths.Temp, Guid.NewGuid().ToString("N"));

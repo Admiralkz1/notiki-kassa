@@ -128,7 +128,7 @@ namespace Notikikassa.Desktop.ViewModels
             Error = null; Message = null;
             try
             {
-                var r = _ctx.Backup.Create(BackupKind.Manual);
+                var r = OperationDialog.Run("Создаём резервную копию…", () => _ctx.Backup.Create(BackupKind.Manual));
                 if (r.FullSuccess) { Message = "Резервная копия создана" + (r.ExternalPath != null ? " и скопирована во внешнюю папку." : ".") + "\n" + r.LocalPath; _ctx.BackupState.SetError(null); }
                 else Error = "Копия создана только на этом компьютере. Внешняя папка недоступна: " + r.ExternalError;
             }
@@ -143,7 +143,7 @@ namespace Notikikassa.Desktop.ViewModels
             try
             {
                 // 1) Проверка копии и что будет потеряно — до любого вопроса и до любых изменений.
-                var p = _ctx.Backup.Preview(zipPath);
+                var p = OperationDialog.Run("Проверяем архив…", () => _ctx.Backup.Preview(zipPath));
                 var date = p.BackupCreatedUtc.HasValue ? p.BackupCreatedUtc.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm") : "неизвестна";
                 var lost = p.CurrentUnreadable
                     ? "Текущая база повреждена — посчитать операции после копии нельзя."
@@ -159,7 +159,7 @@ namespace Notikikassa.Desktop.ViewModels
                 if (pwd == null) return;
                 _ctx.Auth.Reauthenticate(_user, pwd, "backup_restore");
 
-                r = _ctx.Backup.Restore(zipPath, _user.Id);
+                r = OperationDialog.Run("Восстанавливаем базу и файлы…", () => _ctx.Backup.Restore(zipPath, _user.Id));
             }
             catch (ValidationException ex) { Error = ex.Message; return; }
             catch (Exception ex) { Error = "Восстановление не выполнено, текущие данные не изменены: " + ex.Message; return; }

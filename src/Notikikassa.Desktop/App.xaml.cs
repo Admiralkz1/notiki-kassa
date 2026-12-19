@@ -67,7 +67,7 @@ namespace Notikikassa.Desktop
                 // 2. Копия перед обновлением (п.14): если есть данные и ожидаются миграции — сначала копия; не получилась — не мигрируем.
                 if (File.Exists(paths.DbFile) && migrations.CurrentVersion() > 0 && migrations.PendingCount() > 0)
                 {
-                    try { backup.Create(BackupKind.PreUpdate); }
+                    try { OperationDialog.Run("Сохраняем копию перед обновлением…", () => backup.Create(BackupKind.PreUpdate)); }
                     catch (Exception ex)
                     {
                         throw new InvalidOperationException("Не удалось создать резервную копию перед обновлением базы, обновление остановлено. Данные не изменены. " + ex.Message);
@@ -192,7 +192,8 @@ namespace Notikikassa.Desktop
             if (dlg.ShowDialog() != true) return;
             try
             {
-                var r = backup.Restore(dlg.FileName);
+                var path = dlg.FileName;
+                var r = OperationDialog.Run("Восстанавливаем данные…", () => backup.Restore(path));
                 MessageBox.Show((r.IsPartial ? "Данные восстановлены частично:\n" + string.Join("\n", r.Warnings) : "Данные восстановлены.") + "\n\nЗапустите программу снова.",
                     "Notiki kassa", MessageBoxButton.OK, MessageBoxImage.Information);
             }
@@ -213,7 +214,8 @@ namespace Notikikassa.Desktop
             if (dlg.ShowDialog() != true) return false;
             try
             {
-                var r = backup.Restore(dlg.FileName);
+                var path = dlg.FileName;
+                var r = OperationDialog.Run("Восстанавливаем данные…", () => backup.Restore(path));
                 MessageBox.Show((r.IsPartial ? "Данные восстановлены частично:\n" + string.Join("\n", r.Warnings) : "Данные восстановлены.") + "\n\nЗапустите программу снова.",
                     "Notiki kassa", MessageBoxButton.OK, MessageBoxImage.Information);
                 return true;
