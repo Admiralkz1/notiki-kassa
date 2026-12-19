@@ -12,19 +12,64 @@ namespace Notikikassa.Data
         public SettingsStore(string file) { _file = file; }
         public string FilePath => _file;
 
+        private static readonly object Gate = new object();
+
         public AppSettings Load()
         {
-            try { return File.Exists(_file) ? AppSettings.Parse(File.ReadAllText(_file, Encoding.UTF8)) : new AppSettings(); }
-            catch (IOException) { return new AppSettings(); }
+            lock (Gate)
+            {
+                try { return Read(_file); }
+                catch (FileNotFoundException) { }
+                catch (DirectoryNotFoundException) { return new AppSettings(); }
+                catch (InvalidDataException) { return Read(_file + ".previous"); }
+                try { return Read(_file + ".previous"); }
+                catch (FileNotFoundException) { return new AppSettings(); }
+            }
         }
 
-        public void Save(AppSettings s)
+        private static AppSettings Read(string path)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_file));
-            var tmp = _file + ".tmp";
-            File.WriteAllText(tmp, s.ToText(), new UTF8Encoding(false));
-            if (File.Exists(_file)) File.Delete(_file);
-            File.Move(tmp, _file);
+            var text = File.ReadAllText(path, Encoding.UTF8);
+            if (string.IsNullOrWhiteSpace(text)) throw new InvalidDataException("Пустой файл настроек кассы.");
+            return AppSettings.Parse(text);
+        }
+
+        public AppSettings Update(Action<AppSettings> change)
+        {
+            lock (Gate)
+            {
+                var settings = Load();
+                change(settings);
+                Save(settings);
+                return settings;
+            }
+        }
+
+        public void Save(AppSettings settings)
+        {
+            lock (Gate)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_file)));
+                var tmp = _file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try
+                {
+                    var bytes = new UTF8Encoding(false).GetBytes(settings.ToText());
+                    using (var file = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    {
+                        file.Write(bytes, 0, bytes.Length);
+                        file.Flush(true);
+                    }
+                    if (!File.Exists(_file)) File.Move(tmp, _file);
+                    else
+                    {
+                        string backup = _file + ".previous";
+                        try { Read(_file); }
+                        catch (InvalidDataException) { backup = null; }
+                        File.Replace(tmp, _file, backup);
+                    }
+                }
+                finally { if (File.Exists(tmp)) File.Delete(tmp); }
+            }
         }
     }
 }

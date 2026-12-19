@@ -33,7 +33,13 @@ namespace Notikikassa.Desktop.Services
         public void RunIfDue()
         {
             var now = _clock.UtcNow;
-            var last = _ctx.Settings.Load().LastBackupUtc;
+            DateTime? last;
+            try { last = _ctx.Settings.Load().LastBackupUtc; }
+            catch (Exception ex)
+            {
+                _ctx.BackupState.SetError("Не удалось прочитать настройки резервирования: " + ex.Message);
+                return;
+            }
             var due = !last.HasValue || now - last.Value >= TimeSpan.FromHours(24);
             if (!due || now - _lastAttemptUtc < TimeSpan.FromHours(1)) return; // не долбим диск при недоступной папке
             if (System.Threading.Interlocked.CompareExchange(ref _running, 1, 0) != 0) return;
