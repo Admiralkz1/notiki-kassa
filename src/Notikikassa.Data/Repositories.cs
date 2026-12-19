@@ -227,7 +227,7 @@ namespace Notikikassa.Data
             return r;
         }
 
-        private static CatalogItem Map(SQLiteDataReader r) => new CatalogItem
+        internal static CatalogItem Map(SQLiteDataReader r) => new CatalogItem
         {
             Id = r.GetInt64(0), Type = r.GetString(1) == "service" ? ItemType.Service : ItemType.Product, CategoryId = r.GetInt64(2),
             Name = r.GetString(3), Description = Db.Str(r.GetValue(4)), Sku = Db.Str(r.GetValue(5)), Barcode = Db.Str(r.GetValue(6)),
