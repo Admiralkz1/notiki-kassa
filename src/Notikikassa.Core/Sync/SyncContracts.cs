@@ -324,6 +324,8 @@ namespace Notikikassa.Core.Sync
         DateTime? LastPruneUtc { get; set; }
         /// <summary>Первичный импорт каталога и сотрудников уже принят CRM.</summary>
         bool ImportSent { get; set; }
+        bool StaffImportSent { get; set; }
+        string PendingCatalogJson { get; set; }
         long ReconciledMaxSeq { get; set; }
         /// <summary>Что мешает завершить сверку (для экрана «CRM»); null — ничего.</summary>
         string ReconcileProblem { get; set; }
