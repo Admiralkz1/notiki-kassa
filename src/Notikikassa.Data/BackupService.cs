@@ -104,7 +104,7 @@ namespace Notikikassa.Data
 
                 if (result.FullSuccess && kind != BackupKind.PreRestore)
                 {
-                    settings.LastBackupUtc = now; _settings.Save(settings);
+                    _settings.Update(current => current.LastBackupUtc = now);
                 }
                 ApplyRetention(_paths.Backups);
                 if (result.ExternalPath != null) ApplyRetention(settings.BackupFolder);
@@ -517,9 +517,8 @@ namespace Notikikassa.Data
             var file = Path.Combine(workDir, SettingsEntry);
             if (!File.Exists(file)) return;
             // Папка копий и время последней копии относятся к этому компьютеру и не затираются.
-            var current = _settings.Load(); var restored = AppSettings.Parse(File.ReadAllText(file, Encoding.UTF8));
-            restored.BackupFolder = current.BackupFolder; restored.LastBackupUtc = current.LastBackupUtc;
-            _settings.Save(restored);
+            var restored = AppSettings.Parse(File.ReadAllText(file, Encoding.UTF8));
+            _settings.Update(current => current.MaxImageMb = restored.MaxImageMb);
         }
 
         // ================= helpers =================
