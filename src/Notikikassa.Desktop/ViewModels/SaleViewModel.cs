@@ -18,7 +18,9 @@ namespace Notikikassa.Desktop.ViewModels
         public CatalogItem Item { get; set; }
         public SerializedAssignment Assignment { get; set; }
         public System.Windows.Media.ImageSource Thumb { get; set; }
-        public string Name => Assignment == null ? Item.Name : Item.Name + " — " + (string.IsNullOrWhiteSpace(Assignment.SerialNumber) ? Assignment.InventoryCode : Assignment.SerialNumber + " · " + Assignment.InventoryCode);
+        public string Name => Item.Name;
+        public Visibility CodeVisibility => Assignment == null ? Visibility.Collapsed : Visibility.Visible;
+        public string InstanceCode => Assignment == null ? "" : (string.IsNullOrWhiteSpace(Assignment.SerialNumber) ? Assignment.InventoryCode : Assignment.SerialNumber + " · " + Assignment.InventoryCode);
         public string PriceText => Assignment == null ? Item.SalePrice.ToString() : new Money(Assignment.SalePrice).ToString();
         public RelayCommand AddCommand { get; set; }
         /// <summary>Остаток по данным CRM (только показ); null — склад по этой позиции не ведётся или данных ещё нет.</summary>
