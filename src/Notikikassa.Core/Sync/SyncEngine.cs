@@ -277,13 +277,26 @@ namespace Notikikassa.Core.Sync
             if (_imports == null || _state.ImportSent) return;
             try
             {
-                _transport.SendStaffImport(cred, _imports.StaffImportJson(cred.DatabaseId));
-                _transport.SendCatalogImport(cred, _imports.CatalogImportJson(cred.DatabaseId));
+                if (!_state.StaffImportSent)
+                {
+                    _transport.SendStaffImport(cred, _imports.StaffImportJson(cred.DatabaseId));
+                    _state.StaffImportSent = true;
+                }
+                // Keep the original history boundary even if sales continue while the reply is lost.
+                var body = _state.PendingCatalogJson;
+                if (string.IsNullOrEmpty(body))
+                {
+                    body = _imports.CatalogImportJson(cred.DatabaseId);
+                    _state.PendingCatalogJson = body;
+                }
+                _transport.SendCatalogImport(cred, body);
                 _state.ImportSent = true;
+                _state.PendingCatalogJson = null;
                 _audit.Write(null, "crm_import_sent", "terminal", null);
             }
             catch (SyncTransportException ex) when (ex.Kind == SyncFailureKind.Refused)
             {
+                if (ex.HttpStatus == 413 || ex.HttpStatus == 422) _state.PendingCatalogJson = null;
                 result.Error = "Импорт каталога в CRM: " + ex.Message;
             }
         }

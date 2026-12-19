@@ -47,6 +47,8 @@ namespace Notikikassa.Core.Tests
             public long ServerTimeOffsetMs { get; set; }
             public DateTime? LastPruneUtc { get; set; }
             public bool ImportSent { get; set; }
+            public bool StaffImportSent { get; set; }
+            public string PendingCatalogJson { get; set; }
             public long ReconciledMaxSeq { get; set; }
             public string ReconcileProblem { get; set; }
             public string DatabaseId => "ab".PadRight(32, 'a');
@@ -72,11 +74,12 @@ namespace Notikikassa.Core.Tests
             public HeartbeatRequest LastHeartbeat;
             public List<string> Imports = new List<string>();
             public SyncTransportException ImportFails;
+            public bool LoseCatalogReply;
             public List<ChangesPage> Pages = new List<ChangesPage>();
             public List<long> ChangeCursors = new List<long>();
             public IList<SerializedAssignment> ActiveAssignments = new List<SerializedAssignment>();
             public IList<SerializedAssignment> GetSerializedAssignments(SyncCredentials c) => ActiveAssignments;
-            public void SendCatalogImport(SyncCredentials c, string body) { if (ImportFails != null) throw ImportFails; Imports.Add("catalog:" + body); }
+            public void SendCatalogImport(SyncCredentials c, string body) { if (ImportFails != null) throw ImportFails; Imports.Add("catalog:" + body); if (LoseCatalogReply) throw new SyncTransportException(SyncFailureKind.Transient, "lost"); }
             public void SendStaffImport(SyncCredentials c, string body) { if (ImportFails != null) throw ImportFails; Imports.Add("staff:" + body); }
             public CommandsPage Commands = new CommandsPage { ServerTimeUtc = new DateTime(2026, 11, 26, 10, 0, 1, DateTimeKind.Utc) };
             public List<string> Reports = new List<string>();
@@ -493,6 +496,23 @@ namespace Notikikassa.Core.Tests
             Assert.StartsWith("catalog:", _transport.Imports[1]);
             Assert.True(_state.ImportSent);
             Assert.Contains("crm_import_sent", _audit.Actions);
+        }
+
+        [Fact]
+        public void Lost_catalog_reply_reuses_snapshot_and_skips_acknowledged_staff()
+        {
+            Register();
+            _transport.LoseCatalogReply = true;
+            FullEngine().RunOnce();
+            Assert.True(_state.StaffImportSent);
+            Assert.False(_state.ImportSent);
+            Assert.Equal("catalog:" + _state.PendingCatalogJson, _transport.Imports[1]);
+            _transport.LoseCatalogReply = false;
+            FullEngine().RunOnce();
+            Assert.Equal(3, _transport.Imports.Count);
+            Assert.Equal(_transport.Imports[1], _transport.Imports[2]);
+            Assert.True(_state.ImportSent);
+            Assert.True(string.IsNullOrEmpty(_state.PendingCatalogJson));
         }
 
         [Fact]

@@ -38,6 +38,8 @@ namespace Notikikassa.Core.Tests
             public long ServerTimeOffsetMs { get; set; }
             public DateTime? LastPruneUtc { get; set; }
             public bool ImportSent { get; set; }
+            public bool StaffImportSent { get; set; }
+            public string PendingCatalogJson { get; set; }
             public long ReconciledMaxSeq { get; set; }
             public string ReconcileProblem { get; set; }
             public string DatabaseId { get; } = "0123456789abcdef0123456789abcdef";
