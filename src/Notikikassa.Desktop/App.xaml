@@ -312,6 +312,7 @@
             <TextBlock Text="{Binding Pager.Label}" Margin="12,0" VerticalAlignment="Center"/>
             <Button Content="Далее" Command="{Binding Pager.Next}" Padding="10,4"/>
           </StackPanel>
+          <Button DockPanel.Dock="Top" Content="← К товарам" Command="{Binding BackCommand}" Visibility="{Binding BackVisibility}" Margin="0,0,0,6"/>
           <ListBox VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" ItemsSource="{Binding Cards}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" BorderThickness="0" Background="Transparent">
 
             <ListBox.ItemContainerStyle>
@@ -326,7 +327,7 @@
                   <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                      <Button Style="{StaticResource CardButton}" Command="{Binding AddCommand}" Width="160" Margin="0,0,8,8" Padding="8" ToolTip="Нажмите, чтобы добавить в продажу">
+                      <Button Style="{StaticResource CardButton}" Command="{Binding AddCommand}" Width="160" Margin="0,0,8,8" Padding="8" ToolTip="Выберите товар или конкретный экземпляр">
                         <StackPanel>
                           <Image Source="{Binding Thumb}" Height="78" Stretch="Uniform"/>
                           <TextBlock Text="{Binding Name}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Height="40" Margin="0,6,0,0" FontSize="15" Foreground="{StaticResource TextBrush}"/>

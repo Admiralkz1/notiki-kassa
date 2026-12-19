@@ -81,6 +81,11 @@ namespace Notikikassa.Data.Tests
                 assignments.ApplyServerAssignments(new[] { assignment });
 
                 var browser = new CatalogBrowser(temp.Db);
+                var group = browser.Page(owner, "SN-5090", null, 0, true).Single();
+                Assert.Equal(1, group.UnitCount);
+                Assert.Equal(assignment.SalePrice, group.MinimumPrice);
+                Assert.Null(group.Unit);
+                Assert.Equal(assignment.InstanceUid, browser.Page(owner, "", null, 0, true, item.Id).Single().Unit.InstanceUid);
                 Assert.Equal(assignment.InstanceUid, browser.Scan(owner, assignment.InventoryCode).Unit.InstanceUid);
                 Assert.Equal(assignment.AssignmentUid, browser.Scan(owner, assignment.SerialNumber).Unit.AssignmentUid);
                 Assert.Null(browser.Scan(owner, assignment.InventoryCode).Unit.Capability);
@@ -101,6 +106,8 @@ namespace Notikikassa.Data.Tests
 
                 Assert.Equal("consumed", Scalar(temp.Db, "SELECT status FROM serialized_assignments WHERE assignment_uid=@u", "@u", assignment.AssignmentUid));
                 Assert.Null(assignments.GetActive(assignment.AssignmentUid));
+                Assert.Empty(browser.Page(owner, "", null, 0, true));
+                Assert.Null(browser.Scan(owner, assignment.InventoryCode));
                 Assert.Equal(assignment.InstanceUid, Scalar(temp.Db, "SELECT instance_uid FROM sale_items WHERE sale_id=@id", "@id", sale.Id));
                 Assert.Equal(assignment.AssignmentUid, Scalar(temp.Db, "SELECT assignment_uid FROM sale_items WHERE sale_id=@id", "@id", sale.Id));
                 Assert.Equal("opaque-capability-that-never-enters-sqlite",

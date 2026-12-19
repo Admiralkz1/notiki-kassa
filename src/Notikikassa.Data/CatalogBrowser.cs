@@ -18,6 +18,8 @@ namespace Notikikassa.Data
     {
         public CatalogItem Item;
         public SerializedAssignment Unit;
+        public int UnitCount;
+        public long MinimumPrice;
     }
 
     public sealed class CatalogBrowser
@@ -40,27 +42,51 @@ namespace Notikikassa.Data
         private const string UnitMatch = "(catalog_contains(a.serial_number,@q) OR catalog_contains(a.inventory_code,@q))";
 
         // One lookahead row, no count query or unbounded materialization.
-        public List<CatalogHit> Page(User actor, string text, long? category, int page, bool sale)
+        public List<CatalogHit> Page(User actor, string text, long? category, int page, bool sale, long? variant = null)
         {
             if (page < 0) throw new ArgumentOutOfRangeException(nameof(page));
             var query = (text ?? "").Trim();
-            var sql = "SELECT " + Columns(actor) + (sale ? UnitColumns : "") + " FROM catalog_items i ";
-            if (sale)
-                sql += "LEFT JOIN serialized_assignments a ON i.tracking_mode='serialized' AND a.catalog_item_uid=i.uid AND a.status='active' ";
+            var detail = sale && variant.HasValue;
+            var sql = "SELECT " + Columns(actor);
+            const string units = " FROM serialized_assignments a WHERE a.catalog_item_uid=i.uid AND a.status='active'";
+            if (detail) sql += UnitColumns;
+            else if (sale)
+                sql += ",CASE WHEN i.tracking_mode='serialized' THEN (SELECT count(*)" + units + ") ELSE 0 END," +
+                       "CASE WHEN i.tracking_mode='serialized' THEN (SELECT min(a.sale_price_minor)" + units + ") ELSE 0 END";
+            sql += " FROM catalog_items i ";
+            if (detail)
+                sql += "JOIN serialized_assignments a ON a.catalog_item_uid=i.uid AND a.status='active' ";
             sql += "WHERE 1=1";
             if (sale || !Permissions.Has(actor, Permission.ManageCatalog)) sql += " AND i.is_active=1";
-            if (sale) sql += " AND (i.tracking_mode!='serialized' OR a.assignment_uid IS NOT NULL)";
+            if (detail) sql += " AND i.tracking_mode='serialized' AND i.id=@variant";
+            else if (sale) sql += " AND (i.tracking_mode!='serialized' OR EXISTS (SELECT 1" + units + "))";
             if (category.HasValue) sql += " AND i.category_id=@cat";
-            if (query.Length > 0) sql += " AND (" + ItemMatch + (sale ? " OR " + UnitMatch : "") + ")";
-            sql += " ORDER BY i.is_active DESC,i.name,i.id" + (sale ? ",a.assignment_uid" : "") + " LIMIT @limit OFFSET @offset";
+            if (query.Length > 0)
+            {
+                sql += " AND (" + ItemMatch;
+                if (detail) sql += " OR " + UnitMatch;
+                else if (sale) sql += " OR (i.tracking_mode='serialized' AND EXISTS (SELECT 1" + units + " AND " + UnitMatch + "))";
+                sql += ")";
+            }
+            sql += " ORDER BY i.is_active DESC,i.name,i.id" + (detail ? ",a.serial_number,a.inventory_code,a.assignment_uid" : "") + " LIMIT @limit OFFSET @offset";
             var result = new List<CatalogHit>();
             using (var c = _db.Open())
             using (var cmd = Sql.Cmd(c, sql, "@limit", PageSize + 1, "@offset", (long)page * PageSize))
             {
+                if (detail) cmd.Parameters.AddWithValue("@variant", variant.Value);
                 if (category.HasValue) cmd.Parameters.AddWithValue("@cat", category.Value);
                 if (query.Length > 0) cmd.Parameters.AddWithValue("@q", query);
                 using (var r = cmd.ExecuteReader())
-                    while (r.Read()) result.Add(Read(r, sale));
+                    while (r.Read())
+                    {
+                        var hit = Read(r, detail);
+                        if (sale && !detail && hit.Item.TrackingMode == "serialized")
+                        {
+                            hit.UnitCount = r.GetInt32(15);
+                            hit.MinimumPrice = r.GetInt64(16);
+                        }
+                        result.Add(hit);
+                    }
             }
             return result;
         }
