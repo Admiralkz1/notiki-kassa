@@ -15,6 +15,18 @@ namespace Notikikassa.Core.Tests
 {
     public class SerializedSaleTests
     {
+        [Theory]
+        [InlineData(" inv-123 ", true)]
+        [InlineData("SN-001", true)]
+        [InlineData("001", false)]
+        [InlineData("", false)]
+        [InlineData(null, false)]
+        public void ScanRequiresWholeInstanceCodeOrSerial(string code, bool expected)
+        {
+            var unit = new SerializedAssignment { InventoryCode = "INV-123", SerialNumber = "SN-001" };
+            Assert.Equal(expected, unit.MatchesScan(code));
+        }
+
         private sealed class AssignmentStore : ISerializedAssignmentStore
         {
             public readonly Dictionary<string, SerializedAssignment> Rows = new Dictionary<string, SerializedAssignment>();
