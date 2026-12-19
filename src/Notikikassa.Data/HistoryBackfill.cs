@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Linq;
 using Notikikassa.Core.Sync;
 
 namespace Notikikassa.Data
@@ -15,7 +14,7 @@ namespace Notikikassa.Data
         private readonly Db _db;
         public HistoryBackfill(Db db) { _db = db; }
 
-        private class Item { public string At; public int Order; public string Type; public long Id; }
+        internal const int BatchSize = 128;
 
         public int Run()
         {
@@ -23,33 +22,55 @@ namespace Notikikassa.Data
             using (var c = _db.Open())
             using (var tx = c.BeginTransaction())
             {
-                var items = new List<Item>();
-                void Load(string sql, string type, int order)
-                {
-                    using (var cmd = Sql.Cmd(c, sql, "@t", type))
-                    using (var r = cmd.ExecuteReader())
-                        while (r.Read()) items.Add(new Item { Id = r.GetInt64(0), At = r.GetString(1), Type = type, Order = order });
-                }
-                const string missing = " AND NOT EXISTS (SELECT 1 FROM sync_outbox o WHERE o.event_type=@t AND o.entity_uid=x.uid)";
-                // Порядок внутри одного момента: открытие → продажа → движение → возврат → закрытие.
-                Load("SELECT x.id, x.opened_at FROM kassa_shifts x WHERE 1=1" + missing, SyncEventTypes.ShiftOpened, 0);
-                Load("SELECT x.id, x.completed_at FROM sales x WHERE 1=1" + missing, SyncEventTypes.SaleCompleted, 1);
-                Load("SELECT x.id, x.created_at FROM kassa_movements x WHERE 1=1" + missing, SyncEventTypes.CashMovementRecorded, 2);
-                Load("SELECT x.id, x.created_at FROM refunds x WHERE 1=1" + missing, SyncEventTypes.RefundCreated, 3);
-                Load("SELECT x.id, x.closed_at FROM kassa_shifts x WHERE x.status='closed'" + missing, SyncEventTypes.ShiftClosed, 4);
+                // Materialize only missing keys in connection-local SQLite storage. rowid is
+                // assigned in SELECT order. The outbox can then grow without shifting pages.
+                const string snapshot = @"
+CREATE TEMP TABLE pending_history AS
+SELECT kind, record_id FROM (
+    SELECT @opened AS kind, id AS record_id, opened_at AS moment, 0 AS priority, uid FROM kassa_shifts
+    UNION ALL SELECT @sale, id, completed_at, 1, uid FROM sales
+    UNION ALL SELECT @cash, id, created_at, 2, uid FROM kassa_movements
+    UNION ALL SELECT @refund, id, created_at, 3, uid FROM refunds
+    UNION ALL SELECT @closed, id, closed_at, 4, uid FROM kassa_shifts WHERE status='closed'
+) x
+WHERE NOT EXISTS (SELECT 1 FROM sync_outbox o WHERE o.event_type=x.kind AND o.entity_uid=x.uid)
+ORDER BY moment COLLATE BINARY, priority, record_id";
+                using (var cmd = Sql.Cmd(c, snapshot,
+                    "@opened", SyncEventTypes.ShiftOpened, "@sale", SyncEventTypes.SaleCompleted,
+                    "@cash", SyncEventTypes.CashMovementRecorded, "@refund", SyncEventTypes.RefundCreated,
+                    "@closed", SyncEventTypes.ShiftClosed))
+                    cmd.ExecuteNonQuery();
 
-                foreach (var i in items.OrderBy(x => x.At, System.StringComparer.Ordinal).ThenBy(x => x.Order).ThenBy(x => x.Id))
+                var batch = new List<(string Type, long Id)>(BatchSize);
+                long cursor = 0;
+                while (true)
                 {
-                    switch (i.Type)
+                    batch.Clear();
+                    using (var cmd = Sql.Cmd(c, "SELECT rowid, kind, record_id FROM temp.pending_history WHERE rowid > @cursor ORDER BY rowid LIMIT @size",
+                        "@cursor", cursor, "@size", BatchSize))
+                    using (var reader = cmd.ExecuteReader())
                     {
-                        case SyncEventTypes.ShiftOpened: SyncEventBuilder.ShiftOpened(c, i.Id, null); break;
-                        case SyncEventTypes.SaleCompleted: SyncEventBuilder.Sale(c, i.Id, historical: true); break;
-                        case SyncEventTypes.CashMovementRecorded: SyncEventBuilder.CashMovement(c, i.Id); break;
-                        case SyncEventTypes.RefundCreated: SyncEventBuilder.Refund(c, i.Id, historical: true); break;
-                        case SyncEventTypes.ShiftClosed: SyncEventBuilder.ShiftClosed(c, i.Id, null); break;
+                        while (reader.Read())
+                        {
+                            cursor = reader.GetInt64(0);
+                            batch.Add((reader.GetString(1), reader.GetInt64(2)));
+                        }
                     }
-                    added++;
+                    if (batch.Count == 0) break;
+                    foreach (var item in batch)
+                    {
+                        switch (item.Type)
+                        {
+                            case SyncEventTypes.ShiftOpened: SyncEventBuilder.ShiftOpened(c, item.Id, null); break;
+                            case SyncEventTypes.SaleCompleted: SyncEventBuilder.Sale(c, item.Id, historical: true); break;
+                            case SyncEventTypes.CashMovementRecorded: SyncEventBuilder.CashMovement(c, item.Id); break;
+                            case SyncEventTypes.RefundCreated: SyncEventBuilder.Refund(c, item.Id, historical: true); break;
+                            case SyncEventTypes.ShiftClosed: SyncEventBuilder.ShiftClosed(c, item.Id, null); break;
+                        }
+                        added++;
+                    }
                 }
+                using (var cmd = Sql.Cmd(c, "DROP TABLE temp.pending_history")) cmd.ExecuteNonQuery();
                 tx.Commit();
             }
             return added;
