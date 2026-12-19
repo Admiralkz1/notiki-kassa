@@ -99,9 +99,8 @@ namespace Notikikassa.Data
             if (code.Length == 0) return null;
             var ascii = true;
             foreach (var ch in code) if (ch > 127) ascii = false;
-            string Equal(string field) => ascii ? field + " COLLATE NOCASE = @code"
-                : "(length(" + field + ")=length(@code) AND catalog_contains(" + field + ",@code))";
-            var sql = "SELECT " + columns + UnitColumns +
+            string Equal(string field) => "(length(" + field + ")=length(@code) AND catalog_contains(" + field + ",@code))";
+            var sql = ascii ? IndexedScan(columns) : "SELECT " + columns + UnitColumns +
                 " FROM serialized_assignments a JOIN catalog_items i ON i.uid=a.catalog_item_uid" +
                 " WHERE i.is_active=1 AND i.tracking_mode='serialized' AND a.status='active' AND (" +
                 Equal("a.inventory_code") + " OR " + Equal("a.serial_number") + ")" +
@@ -119,6 +118,26 @@ namespace Notikikassa.Data
                     || !string.Equals(hit.Item.Barcode, code, StringComparison.OrdinalIgnoreCase))) return null;
                 return hit;
             }
+        }
+
+        // A single OR may use only the active-status index and visit the entire catalog.
+        // Probe each index separately. The second arm of each pair excludes a repeat
+        // of the very same row, but a collision with another item must remain visible.
+        internal static string IndexedScan(string columns)
+        {
+            string Unit(string index, string field) => "SELECT " + columns + UnitColumns +
+                " FROM serialized_assignments a INDEXED BY " + index +
+                " CROSS JOIN catalog_items i ON i.uid=a.catalog_item_uid" +
+                " WHERE a.status='active' AND i.is_active=1 AND i.tracking_mode='serialized' AND a." +
+                field + " COLLATE NOCASE=@code";
+            string Product(string field) => "SELECT " + columns +
+                ",NULL,NULL,NULL,NULL,NULL,NULL FROM catalog_items i INDEXED BY ix_catalog_scan_" + field +
+                " WHERE i.is_active=1 AND i." + field + " COLLATE NOCASE=@code";
+            return Unit("ix_active_inventory_code", "inventory_code") +
+                " UNION ALL " + Unit("ix_active_serial_number", "serial_number") +
+                " AND a.inventory_code COLLATE NOCASE IS NOT @code" +
+                " UNION ALL " + Product("barcode") +
+                " UNION ALL " + Product("sku") + " AND i.barcode COLLATE NOCASE IS NOT @code LIMIT 2";
         }
 
         // Only public metadata. The capability is loaded again by GetActive at selection time.
