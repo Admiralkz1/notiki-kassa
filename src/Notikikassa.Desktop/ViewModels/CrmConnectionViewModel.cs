@@ -9,7 +9,7 @@ using Notikikassa.Core.Sync;
 namespace Notikikassa.Desktop.ViewModels
 {
     /// <summary>Экран «Подключение к CRM» (только владелец): регистрация кассы по коду, состояние обмена, отклонённые события.</summary>
-    public class CrmConnectionViewModel : ViewModelBase
+    public class CrmConnectionViewModel : ViewModelBase, IDisposable
     {
         public const string DefaultUrl = "https://crm-dev.notiki.kz";
         private readonly AppServices _ctx; private readonly User _user;
@@ -32,8 +32,17 @@ namespace Notikikassa.Desktop.ViewModels
             _url = _ctx.SyncState.BaseUrl ?? DefaultUrl;
             EnrollCommand = new RelayCommand(Enroll);
             SyncNowCommand = new RelayCommand(() => { _ctx.SyncAgent.RunNow(); Message = "Синхронизация запущена. Состояние обновится через несколько секунд."; });
-            _ctx.SyncChanged += OnSyncChanged;
             Refresh();
+            _ctx.SyncChanged += OnSyncChanged;
+        }
+
+        private bool _disposed;
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _ctx.SyncChanged -= OnSyncChanged;
         }
 
         private void OnSyncChanged() => Application.Current?.Dispatcher.BeginInvoke(new Action(Refresh));
@@ -55,6 +64,7 @@ namespace Notikikassa.Desktop.ViewModels
 
         public void Refresh()
         {
+            if (_disposed) return;
             SyncStatus s;
             try { s = _ctx.Sync.Status(); } catch (Exception ex) { StatusText = "Состояние недоступно: " + ex.Message; Raise("StatusText"); return; }
             StatusText = SyncText.Describe(s, true);
