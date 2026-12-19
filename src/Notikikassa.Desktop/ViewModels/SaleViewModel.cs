@@ -18,7 +18,9 @@ namespace Notikikassa.Desktop.ViewModels
         public CatalogItem Item { get; set; }
         public SerializedAssignment Assignment { get; set; }
         public System.Windows.Media.ImageSource Thumb { get; set; }
-        public string Name => Assignment == null ? Item.Name : Item.Name + " — " + (Assignment.SerialNumber ?? Assignment.InventoryCode);
+        public string Name => Item.Name;
+        public Visibility CodeVisibility => Assignment == null ? Visibility.Collapsed : Visibility.Visible;
+        public string InstanceCode => Assignment == null ? "" : (string.IsNullOrWhiteSpace(Assignment.SerialNumber) ? Assignment.InventoryCode : Assignment.SerialNumber + " · " + Assignment.InventoryCode);
         public string PriceText => Assignment == null ? Item.SalePrice.ToString() : new Money(Assignment.SalePrice).ToString();
         public RelayCommand AddCommand { get; set; }
         /// <summary>Остаток по данным CRM (только показ); null — склад по этой позиции не ведётся или данных ещё нет.</summary>
@@ -81,7 +83,22 @@ namespace Notikikassa.Desktop.ViewModels
             foreach (var n in new[] { "PayCash", "PayKaspi", "PayQr" }) Raise(n);
         }
 
-        public string SearchText { get => _search; set { if (Set(ref _search, value)) ReloadCards(); } }
+        private readonly System.Windows.Threading.DispatcherTimer _typing = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = System.TimeSpan.FromMilliseconds(220)
+        };
+        public RelayCommand ScanCommand { get; }
+        public string SearchText
+        {
+            get => _search;
+            set
+            {
+                if (!Set(ref _search, value)) return;
+                _typing.Stop();
+                Cards.Clear();
+                _typing.Start();
+            }
+        }
         public Category FilterCategory { get => _filter; set { if (Set(ref _filter, value)) ReloadCards(); } }
         public PaymentOption Payment { get => _payment; set => Set(ref _payment, value); }
         public string Error { get => _error; set => Set(ref _error, value); }
@@ -137,27 +154,54 @@ namespace Notikikassa.Desktop.ViewModels
             }, () => !_busy && _lastSaleId > 0);
             CompleteCommand = new RelayCommand(Complete, () => !_busy && HasShift && !_cart.IsEmpty && DiscountError == null);
             SetDiscountCommand = new ParamCommand(p => DiscountText = (string)p ?? "");
+            _typing.Tick += (sender, args) => ReloadCards();
+            ScanCommand = new RelayCommand(Scan);
             ClearFilterCommand = new RelayCommand(() => { FilterCategory = null; SearchText = ""; });
             foreach (var c in _ctx.Catalog.ListCategories(_user)) Categories.Add(c);
             HasShift = _ctx.Shifts.GetOpen(_user) != null;
             ReloadCards();
         }
 
+        private void Scan()
+        {
+            if (_busy || string.IsNullOrWhiteSpace(SearchText)) return;
+            // Resolve against the entire terminal, even if a category hid another match.
+            if (FilterCategory != null) FilterCategory = null;
+            else ReloadCards();
+            var code = SearchText.Trim();
+            var matches = Cards.Where(c => c.Assignment?.MatchesScan(code) == true).Take(2).ToList();
+            if (matches.Count != 1 || Cards.Any(c =>
+                string.Equals(c.Item.Barcode, code, System.StringComparison.OrdinalIgnoreCase)
+                || string.Equals(c.Item.Sku, code, System.StringComparison.OrdinalIgnoreCase)))
+            {
+                Error = matches.Count == 0
+                    ? "Нет точного совпадения по QR или серийному номеру. Проверьте назначение кассе или выберите товар вручную."
+                    : "Код неоднозначен. Выберите экземпляр по инвентарному коду.";
+                return;
+            }
+            AddSerialized(matches[0].Item, matches[0].Assignment);
+            if (Error == null) SearchText = "";
+        }
+
         private void ReloadCards()
         {
+            _typing.Stop();
             Cards.Clear();
             var found = _ctx.Catalog.Search(_user, "", _filter?.Id, includeInactive: false).ToList();
             var assignments = _ctx.SerializedAssignments?.ListActive() ?? new System.Collections.Generic.List<SerializedAssignment>();
             var query = (_search ?? "").Trim();
 
+            var byItem = assignments.ToLookup(a => a.CatalogItemUid);
+            bool CatalogMatch(CatalogItem i) => query.Length == 0 || Contains(i.Name, query)
+                || Contains(i.Sku, query) || Contains(i.Barcode, query);
+            var stock = SafeStock(found.Where(i => i.TrackingMode != "serialized" && CatalogMatch(i)).Select(i => i.Id));
             foreach (var item in found)
             {
-                var catalogMatch = query.Length == 0
-                    || Contains(item.Name, query) || Contains(item.Sku, query) || Contains(item.Barcode, query);
+                var catalogMatch = CatalogMatch(item);
 
                 if (item.TrackingMode == "serialized")
                 {
-                    foreach (var assignment in assignments.Where(a => a.CatalogItemUid == item.Uid))
+                    foreach (var assignment in byItem[item.Uid])
                     {
                         var instanceMatch = catalogMatch || query.Length == 0
                             || Contains(assignment.SerialNumber, query) || Contains(assignment.InventoryCode, query);
@@ -174,7 +218,6 @@ namespace Notikikassa.Desktop.ViewModels
                 }
 
                 if (!catalogMatch) continue;
-                var stock = SafeStock(new[] { item.Id });
                 stock.TryGetValue(item.Id, out var info);
                 Cards.Add(new ItemCardViewModel
                 {

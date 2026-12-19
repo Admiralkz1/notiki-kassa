@@ -64,7 +64,9 @@ namespace Notikikassa.Desktop.ViewModels
                 var dlg = new OpenFileDialog { Title = "Выберите файл резервной копии", Filter = "Резервные копии (*.zip)|*.zip", InitialDirectory = _ctx.Paths.Backups };
                 if (dlg.ShowDialog() == true) Restore(dlg.FileName);
             });
-            var s = _ctx.Settings.Load();
+            AppSettings s;
+            try { s = _ctx.Settings.Load(); }
+            catch (Exception ex) { Error = "Настройки недоступны: " + ex.Message; return; }
             ExternalFolder = s.BackupFolder ?? ""; MaxImageMb = s.MaxImageMb.ToString();
             BranchName = _ctx.Meta.BranchName; TerminalCode = _ctx.Meta.TerminalCode; DatabaseIdText = "Идентификатор базы: " + _ctx.Meta.DatabaseId;
             Refresh();
@@ -72,7 +74,9 @@ namespace Notikikassa.Desktop.ViewModels
 
         private void Refresh()
         {
-            var s = _ctx.Settings.Load();
+            AppSettings s;
+            try { s = _ctx.Settings.Load(); }
+            catch (Exception ex) { Error = "Настройки недоступны: " + ex.Message; return; }
             LastBackupText = s.LastBackupUtc.HasValue ? "Последняя успешная копия: " + s.LastBackupUtc.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm") : "Успешных копий ещё не было.";
             var parts = new[] { BackupStatus.Warning(s.LastBackupUtc, DateTime.UtcNow), _ctx.BackupState.LastError }.Where(x => !string.IsNullOrEmpty(x));
             WarningText = string.Join("\n", parts);
@@ -91,11 +95,16 @@ namespace Notikikassa.Desktop.ViewModels
         {
             Error = null; Message = null;
             if (!int.TryParse(MaxImageMb, out var mb) || mb < 1 || mb > 100) { Error = "Максимальный размер фото — число от 1 до 100 МБ."; return; }
-            var s = _ctx.Settings.Load();
-            s.BackupFolder = string.IsNullOrWhiteSpace(ExternalFolder) ? null : ExternalFolder.Trim();
-            s.MaxImageMb = mb;
-            _ctx.Settings.Save(s);
-            _ctx.Images.MaxBytes = s.MaxImageBytes;
+            try
+            {
+                var saved = _ctx.Settings.Update(current =>
+                {
+                    current.BackupFolder = string.IsNullOrWhiteSpace(ExternalFolder) ? null : ExternalFolder.Trim();
+                    current.MaxImageMb = mb;
+                });
+                _ctx.Images.MaxBytes = saved.MaxImageBytes;
+            }
+            catch (System.Exception ex) { Error = "Не удалось сохранить настройки: " + ex.Message; return; }
             Message = "Настройки сохранены.";
             Refresh();
         }

@@ -11,7 +11,16 @@ namespace Notikikassa.Desktop.ViewModels
     {
         private readonly AppServices _ctx;
         private ViewModelBase _current;
-        public ViewModelBase Current { get => _current; private set => Set(ref _current, value); }
+        public ViewModelBase Current
+        {
+            get => _current;
+            private set
+            {
+                var previous = _current;
+                if (!Set(ref _current, value)) return;
+                (previous as IDisposable)?.Dispose();
+            }
+        }
 
         public ShellViewModel(AppServices ctx) { _ctx = ctx; ShowEntry(); }
 
@@ -57,13 +66,23 @@ namespace Notikikassa.Desktop.ViewModels
         }
     }
 
-    public class HomeViewModel : ViewModelBase
+    public class HomeViewModel : ViewModelBase, IDisposable
     {
         private readonly AppServices _ctx; private ViewModelBase _current;
         public User User { get; }
         public string Greeting => $"{User.Name} ({(User.Role == Role.Owner ? "владелец" : "кассир")})";
         public Visibility UsersVisibility => Permissions.Has(User, Permission.ManageUsers) ? Visibility.Visible : Visibility.Collapsed;
-        public ViewModelBase Current { get => _current; private set { if (Set(ref _current, value)) foreach (var p in MarkNames) Raise(p); } }
+        public ViewModelBase Current
+        {
+            get => _current;
+            private set
+            {
+                var previous = _current;
+                if (!Set(ref _current, value)) return;
+                (previous as IDisposable)?.Dispose();
+                foreach (var p in MarkNames) Raise(p);
+            }
+        }
         private static readonly string[] MarkNames = { "SaleMark", "ShiftMark", "SalesMark", "AnalyticsMark", "CatalogMark", "UsersMark", "BackupMark", "CrmMark" };
         private Visibility Mark<T>() => Current is T ? Visibility.Visible : Visibility.Collapsed;
         public Visibility SaleMark => Mark<SaleViewModel>();
@@ -108,8 +127,19 @@ namespace Notikikassa.Desktop.ViewModels
         public RelayCommand ShowBackupCommand { get; }
         public Visibility BackupVisibility => Permissions.Has(User, Permission.ManageBackups) ? Visibility.Visible : Visibility.Collapsed;
         /// <summary>Предупреждение о давних/неудачных копиях — только владельцу.</summary>
-        public string BackupWarning => !Permissions.Has(User, Permission.ManageBackups) ? null
-            : string.Join(" ", new[] { Notikikassa.Core.Backup.BackupStatus.Warning(_ctx.Settings.Load().LastBackupUtc, System.DateTime.UtcNow), _ctx.BackupState.LastError }.Where(x => !string.IsNullOrEmpty(x)));
+        public string BackupWarning
+        {
+            get
+            {
+                if (!Permissions.Has(User, Permission.ManageBackups)) return null;
+                try
+                {
+                    var warning = Notikikassa.Core.Backup.BackupStatus.Warning(_ctx.Settings.Load().LastBackupUtc, DateTime.UtcNow);
+                    return string.Join(" ", new[] { warning, _ctx.BackupState.LastError }.Where(x => !string.IsNullOrEmpty(x)));
+                }
+                catch (Exception) { return "Настройки резервирования недоступны."; }
+            }
+        }
         public Visibility BackupWarningVisibility => string.IsNullOrEmpty(BackupWarning) ? Visibility.Collapsed : Visibility.Visible;
         public Visibility AnalyticsVisibility => Permissions.Has(User, Permission.ViewAnalytics) ? Visibility.Visible : Visibility.Collapsed;
         public RelayCommand ShowCatalogCommand { get; }
@@ -121,7 +151,6 @@ namespace Notikikassa.Desktop.ViewModels
             _ctx = ctx; User = user;
             ShowSaleCommand = new RelayCommand(() => Current = new SaleViewModel(_ctx, User));
             ShowBackupCommand = new RelayCommand(() => Current = new BackupViewModel(_ctx, User), () => Permissions.Has(User, Permission.ManageBackups));
-            _ctx.BackupState.Changed += () => { Raise("BackupWarning"); Raise("BackupWarningVisibility"); };
             ShowAnalyticsCommand = new RelayCommand(() => Current = new AnalyticsViewModel(_ctx, User), () => Permissions.Has(User, Permission.ViewAnalytics));
             ShowSalesCommand = new RelayCommand(() => Current = new SalesHistoryViewModel(_ctx, User));
             ShowShiftCommand = new RelayCommand(() => Current = new ShiftViewModel(_ctx, User));
@@ -129,9 +158,32 @@ namespace Notikikassa.Desktop.ViewModels
             ShowUsersCommand = new RelayCommand(() => Current = new UsersViewModel(_ctx, User), () => Permissions.Has(User, Permission.ManageUsers));
             LogoutCommand = new RelayCommand(logout);
             ShowCrmCommand = new RelayCommand(() => Current = new CrmConnectionViewModel(_ctx, User), () => Permissions.Has(User, Permission.ManageCrmConnection));
-            _ctx.SyncChanged += () => Application.Current?.Dispatcher.BeginInvoke(new Action(RefreshSync));
-            RefreshSync();
             Current = new SaleViewModel(_ctx, User); // после входа открывается касса (п.12 ТЗ)
+            _ctx.BackupState.Changed += OnBackupChanged;
+            _ctx.SyncChanged += OnSyncChanged;
+            RefreshSync();
+        }
+
+        private bool _disposed;
+        private void OnBackupChanged()
+        {
+            if (_disposed) return;
+            Raise("BackupWarning");
+            Raise("BackupWarningVisibility");
+        }
+
+        private void OnSyncChanged() => Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (!_disposed) RefreshSync();
+        }));
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _ctx.BackupState.Changed -= OnBackupChanged;
+            _ctx.SyncChanged -= OnSyncChanged;
+            (Current as IDisposable)?.Dispose();
         }
     }
 }

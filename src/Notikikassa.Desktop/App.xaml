@@ -300,8 +300,13 @@
           <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8" LastChildFill="True">
             <Button DockPanel.Dock="Right" Style="{StaticResource OutlineButton}" Content="Сбросить" Command="{Binding ClearFilterCommand}" Margin="8,0,0,0" Padding="12,5"/>
             <ComboBox DockPanel.Dock="Right" Width="170" Margin="8,0,0,0" ItemsSource="{Binding Categories}" DisplayMemberPath="Name" SelectedItem="{Binding FilterCategory}" ToolTip="Категория"/>
-            <TextBox Margin="0" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Поиск по названию, артикулу или штрихкоду"/>
+            <TextBox Margin="0" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Название, артикул, штрихкод, серийный номер или QR">
+              <TextBox.InputBindings>
+                <KeyBinding Key="Return" Command="{Binding ScanCommand}"/>
+              </TextBox.InputBindings>
+            </TextBox>
           </DockPanel>
+          <TextBlock DockPanel.Dock="Top" Margin="0,0,0,6" TextWrapping="Wrap" Text="Введите серийный номер или сканируйте QR в поле поиска. Enter добавит точное совпадение по всем категориям."/>
           <ListBox ItemsSource="{Binding Cards}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" BorderThickness="0" Background="Transparent">
             <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
             <ListBox.ItemContainerStyle>
@@ -316,6 +321,7 @@
                   <StackPanel>
                     <Image Source="{Binding Thumb}" Height="78" Stretch="Uniform"/>
                     <TextBlock Text="{Binding Name}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Height="40" Margin="0,6,0,0" FontSize="15" Foreground="{StaticResource TextBrush}"/>
+                    <TextBlock Text="{Binding InstanceCode}" Visibility="{Binding CodeVisibility}" TextWrapping="Wrap" FontSize="13" FontWeight="SemiBold"/>
                     <Border Background="#DBEAFE" Padding="8,2" HorizontalAlignment="Left" Margin="0,2,0,0">
                       <TextBlock Text="{Binding PriceText}" FontWeight="Bold" Foreground="{StaticResource PrimaryBrush}"/>
                     </Border>

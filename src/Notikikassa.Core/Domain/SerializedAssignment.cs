@@ -17,6 +17,14 @@ namespace Notikikassa.Core.Domain
         public string Name { get; set; }
         public string Sku { get; set; }
         public long SalePrice { get; set; }
+        public bool MatchesScan(string input)
+        {
+            var code = input?.Trim();
+            return !string.IsNullOrEmpty(code)
+                && (string.Equals(InventoryCode, code, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(SerialNumber, code, StringComparison.OrdinalIgnoreCase));
+        }
+
         public string Capability { get; set; }
     }
 
