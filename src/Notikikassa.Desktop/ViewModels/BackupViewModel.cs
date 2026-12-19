@@ -91,11 +91,16 @@ namespace Notikikassa.Desktop.ViewModels
         {
             Error = null; Message = null;
             if (!int.TryParse(MaxImageMb, out var mb) || mb < 1 || mb > 100) { Error = "Максимальный размер фото — число от 1 до 100 МБ."; return; }
-            var s = _ctx.Settings.Load();
-            s.BackupFolder = string.IsNullOrWhiteSpace(ExternalFolder) ? null : ExternalFolder.Trim();
-            s.MaxImageMb = mb;
-            _ctx.Settings.Save(s);
-            _ctx.Images.MaxBytes = s.MaxImageBytes;
+            try
+            {
+                var saved = _ctx.Settings.Update(current =>
+                {
+                    current.BackupFolder = string.IsNullOrWhiteSpace(ExternalFolder) ? null : ExternalFolder.Trim();
+                    current.MaxImageMb = mb;
+                });
+                _ctx.Images.MaxBytes = saved.MaxImageBytes;
+            }
+            catch (System.Exception ex) { Error = "Не удалось сохранить настройки: " + ex.Message; return; }
             Message = "Настройки сохранены.";
             Refresh();
         }
