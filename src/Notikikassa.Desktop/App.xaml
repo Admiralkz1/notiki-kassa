@@ -307,8 +307,13 @@
             </TextBox>
           </DockPanel>
           <TextBlock DockPanel.Dock="Top" Margin="0,0,0,6" TextWrapping="Wrap" Text="Введите серийный номер или сканируйте QR в поле поиска. Enter добавит точное совпадение по всем категориям."/>
-          <ListBox ItemsSource="{Binding Cards}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" BorderThickness="0" Background="Transparent">
-            <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
+          <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,6">
+            <Button Content="Назад" Command="{Binding Pager.Previous}" Padding="10,4"/>
+            <TextBlock Text="{Binding Pager.Label}" Margin="12,0" VerticalAlignment="Center"/>
+            <Button Content="Далее" Command="{Binding Pager.Next}" Padding="10,4"/>
+          </StackPanel>
+          <ListBox VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" ItemsSource="{Binding Cards}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" BorderThickness="0" Background="Transparent">
+
             <ListBox.ItemContainerStyle>
               <Style TargetType="ListBoxItem">
                 <Setter Property="Focusable" Value="False"/><Setter Property="Padding" Value="0"/>
@@ -317,17 +322,24 @@
             </ListBox.ItemContainerStyle>
             <ListBox.ItemTemplate>
               <DataTemplate>
-                <Button Style="{StaticResource CardButton}" Command="{Binding AddCommand}" Width="160" Margin="0,0,8,8" Padding="8" ToolTip="Нажмите, чтобы добавить в продажу">
-                  <StackPanel>
-                    <Image Source="{Binding Thumb}" Height="78" Stretch="Uniform"/>
-                    <TextBlock Text="{Binding Name}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Height="40" Margin="0,6,0,0" FontSize="15" Foreground="{StaticResource TextBrush}"/>
-                    <TextBlock Text="{Binding InstanceCode}" Visibility="{Binding CodeVisibility}" TextWrapping="Wrap" FontSize="13" FontWeight="SemiBold"/>
-                    <Border Background="#DBEAFE" Padding="8,2" HorizontalAlignment="Left" Margin="0,2,0,0">
-                      <TextBlock Text="{Binding PriceText}" FontWeight="Bold" Foreground="{StaticResource PrimaryBrush}"/>
-                    </Border>
-                    <TextBlock Text="{Binding StockText}" Foreground="{Binding StockBrush}" FontSize="13" Margin="0,2,0,0" Visibility="{Binding StockVisibility}"/>
-                  </StackPanel>
-                </Button>
+                <ItemsControl ItemsSource="{Binding}">
+                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Button Style="{StaticResource CardButton}" Command="{Binding AddCommand}" Width="160" Margin="0,0,8,8" Padding="8" ToolTip="Нажмите, чтобы добавить в продажу">
+                        <StackPanel>
+                          <Image Source="{Binding Thumb}" Height="78" Stretch="Uniform"/>
+                          <TextBlock Text="{Binding Name}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Height="40" Margin="0,6,0,0" FontSize="15" Foreground="{StaticResource TextBrush}"/>
+                          <TextBlock Text="{Binding InstanceCode}" Visibility="{Binding CodeVisibility}" TextWrapping="Wrap" FontSize="13" FontWeight="SemiBold"/>
+                          <Border Background="#DBEAFE" Padding="8,2" HorizontalAlignment="Left" Margin="0,2,0,0">
+                            <TextBlock Text="{Binding PriceText}" FontWeight="Bold" Foreground="{StaticResource PrimaryBrush}"/>
+                          </Border>
+                          <TextBlock Text="{Binding StockText}" Foreground="{Binding StockBrush}" FontSize="13" Margin="0,2,0,0" Visibility="{Binding StockVisibility}"/>
+                        </StackPanel>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
@@ -754,7 +766,12 @@
             <TextBox Width="260" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Название, артикул или штрихкод"/>
             <ComboBox Width="180" Margin="8,4,0,12" FontSize="16" ItemsSource="{Binding Categories}" DisplayMemberPath="Name" SelectedItem="{Binding FilterCategory}"/>
           </StackPanel>
-          <ListBox ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" HorizontalContentAlignment="Stretch">
+          <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,6">
+            <Button Content="Назад" Command="{Binding Pager.Previous}" Padding="10,4"/>
+            <TextBlock Text="{Binding Pager.Label}" Margin="12,0" VerticalAlignment="Center"/>
+            <Button Content="Далее" Command="{Binding Pager.Next}" Padding="10,4"/>
+          </StackPanel>
+          <ListBox VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" HorizontalContentAlignment="Stretch">
             <ListBox.ItemTemplate><DataTemplate>
               <DockPanel Margin="4">
                 <Image Source="{Binding Thumb}" Width="56" Height="56" DockPanel.Dock="Left" Margin="0,0,10,0"/>

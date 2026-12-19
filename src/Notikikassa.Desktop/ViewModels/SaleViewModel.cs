@@ -62,7 +62,8 @@ namespace Notikikassa.Desktop.ViewModels
         private string _discountText = ""; private string _discountError; private string _stockWarning;
         private PaymentOption _payment; private string _lastSale;
 
-        public ObservableCollection<ItemCardViewModel> Cards { get; } = new ObservableCollection<ItemCardViewModel>();
+        public CatalogPager Pager { get; }
+        public ObservableCollection<ItemCardViewModel[]> Cards { get; } = new ObservableCollection<ItemCardViewModel[]>();
         public ObservableCollection<Category> Categories { get; } = new ObservableCollection<Category>();
         public ObservableCollection<CartLineViewModel> Lines { get; } = new ObservableCollection<CartLineViewModel>();
         /// <summary>Только три способа: наличные, Kaspi перевод, QR-код (остальные убраны). По умолчанию — наличные.</summary>
@@ -96,6 +97,7 @@ namespace Notikikassa.Desktop.ViewModels
                 if (!Set(ref _search, value)) return;
                 _typing.Stop();
                 Cards.Clear();
+                Pager.Invalidate();
                 _typing.Start();
             }
         }
@@ -154,6 +156,7 @@ namespace Notikikassa.Desktop.ViewModels
             }, () => !_busy && _lastSaleId > 0);
             CompleteCommand = new RelayCommand(Complete, () => !_busy && HasShift && !_cart.IsEmpty && DiscountError == null);
             SetDiscountCommand = new ParamCommand(p => DiscountText = (string)p ?? "");
+            Pager = new CatalogPager(ReloadCards);
             _typing.Tick += (sender, args) => ReloadCards();
             ScanCommand = new RelayCommand(Scan);
             ClearFilterCommand = new RelayCommand(() => { FilterCategory = null; SearchText = ""; });
@@ -165,73 +168,51 @@ namespace Notikikassa.Desktop.ViewModels
         private void Scan()
         {
             if (_busy || string.IsNullOrWhiteSpace(SearchText)) return;
-            // Resolve against the entire terminal, even if a category hid another match.
-            if (FilterCategory != null) FilterCategory = null;
-            else ReloadCards();
             var code = SearchText.Trim();
-            var matches = Cards.Where(c => c.Assignment?.MatchesScan(code) == true).Take(2).ToList();
-            if (matches.Count != 1 || Cards.Any(c =>
-                string.Equals(c.Item.Barcode, code, System.StringComparison.OrdinalIgnoreCase)
-                || string.Equals(c.Item.Sku, code, System.StringComparison.OrdinalIgnoreCase)))
+            try
             {
-                Error = matches.Count == 0
-                    ? "Нет точного совпадения по QR или серийному номеру. Проверьте назначение кассе или выберите товар вручную."
-                    : "Код неоднозначен. Выберите экземпляр по инвентарному коду.";
-                return;
+                var hits = _ctx.Browser.Page(_user, code, null, 0, true);
+                var matches = hits.Where(c => c.Unit?.MatchesScan(code) == true).ToList();
+                if (hits.Count > Data.CatalogBrowser.PageSize || matches.Count != 1 || hits.Any(c =>
+                    string.Equals(c.Item.Barcode, code, System.StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(c.Item.Sku, code, System.StringComparison.OrdinalIgnoreCase)))
+                {
+                    Error = "Нет однозначного совпадения. Выберите экземпляр вручную.";
+                    return;
+                }
+                AddSerialized(matches[0].Item, matches[0].Unit);
+                if (Error == null) SearchText = "";
             }
-            AddSerialized(matches[0].Item, matches[0].Assignment);
-            if (Error == null) SearchText = "";
+            catch (System.Exception) { Error = "Не удалось проверить код. Повторите поиск."; }
         }
 
-        private void ReloadCards()
+        private void ReloadCards(int page = 0)
         {
             _typing.Stop();
             Cards.Clear();
-            var found = _ctx.Catalog.Search(_user, "", _filter?.Id, includeInactive: false).ToList();
-            var assignments = _ctx.SerializedAssignments?.ListActive() ?? new System.Collections.Generic.List<SerializedAssignment>();
-            var query = (_search ?? "").Trim();
-
-            var byItem = assignments.ToLookup(a => a.CatalogItemUid);
-            bool CatalogMatch(CatalogItem i) => query.Length == 0 || Contains(i.Name, query)
-                || Contains(i.Sku, query) || Contains(i.Barcode, query);
-            var stock = SafeStock(found.Where(i => i.TrackingMode != "serialized" && CatalogMatch(i)).Select(i => i.Id));
-            foreach (var item in found)
+            var text = SearchText;
+            var category = FilterCategory?.Id;
+            Pager.Load(page, () => _ctx.Browser.Page(_user, text, category, page, true), hits =>
             {
-                var catalogMatch = CatalogMatch(item);
-
-                if (item.TrackingMode == "serialized")
+                var stock = SafeStock(hits.Where(h => h.Unit == null).Select(h => h.Item.Id));
+                var cards = hits.Select(hit =>
                 {
-                    foreach (var assignment in byItem[item.Uid])
+                    var item = hit.Item;
+                    var assignment = hit.Unit;
+                    stock.TryGetValue(item.Id, out var info);
+                    return new ItemCardViewModel
                     {
-                        var instanceMatch = catalogMatch || query.Length == 0
-                            || Contains(assignment.SerialNumber, query) || Contains(assignment.InventoryCode, query);
-                        if (!instanceMatch) continue;
-                        Cards.Add(new ItemCardViewModel
+                        Item = item, Assignment = assignment, Stock = info,
+                        Thumb = _ctx.Images.LoadThumb(item.ImagePath),
+                        AddCommand = new RelayCommand(() =>
                         {
-                            Item = item,
-                            Assignment = assignment,
-                            Thumb = _ctx.Images.LoadThumb(item.ImagePath),
-                            AddCommand = new RelayCommand(() => AddSerialized(item, assignment))
-                        });
-                    }
-                    continue;
-                }
-
-                if (!catalogMatch) continue;
-                stock.TryGetValue(item.Id, out var info);
-                Cards.Add(new ItemCardViewModel
-                {
-                    Item = item,
-                    Thumb = _ctx.Images.LoadThumb(item.ImagePath),
-                    Stock = info,
-                    AddCommand = new RelayCommand(() => Add(item))
-                });
-            }
-        }
-
-        private static bool Contains(string value, string query)
-        {
-            return !string.IsNullOrEmpty(value) && value.IndexOf(query, System.StringComparison.OrdinalIgnoreCase) >= 0;
+                            if (assignment == null) Add(item);
+                            else AddSerialized(item, assignment);
+                        })
+                    };
+                }).ToList();
+                for (int i = 0; i < cards.Count; i += 4) Cards.Add(cards.Skip(i).Take(4).ToArray());
+            }, message => Error = message);
         }
 
         private void AddSerialized(CatalogItem item, SerializedAssignment assignment)

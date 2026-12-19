@@ -98,6 +98,7 @@ namespace Notikikassa.Desktop
                     Shifts = new ShiftService(shiftRepo, audit, clock),
                     Auth = new AuthService(users, audit, clock, new LoginThrottle(clock)),
                     Users = new UserService(users, audit, clock, shifts: shiftRepo),
+                    Browser = new CatalogBrowser(db),
                     Catalog = new CatalogService(new CategoryRepository(db), catalogRepo, audit, clock),
                     Images = new ImageStore(paths.ProductImages) { MaxBytes = settingsStore.Load().MaxImageBytes },
                     Backup = backup, Settings = settingsStore, BackupState = new BackupState(), Paths = paths, Meta = meta,
@@ -233,7 +234,7 @@ namespace Notikikassa.Desktop
 
     public class AppServices
     {
-        public AuthService Auth; public UserService Users; public CatalogService Catalog; public ImageStore Images;
+        public AuthService Auth; public UserService Users; public CatalogService Catalog; public CatalogBrowser Browser; public ImageStore Images;
         public ReceiptPreview Receipts;
         public SaleService Sales; public ShiftService Shifts; public SaleQueryService SaleQuery; public RefundService Refunds; public AnalyticsService Analytics;
         public BackupService Backup; public SettingsStore Settings; public BackupState BackupState; public AppPaths Paths; public AppMetaRepository Meta;

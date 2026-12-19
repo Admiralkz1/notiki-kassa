@@ -26,6 +26,7 @@ namespace Notikikassa.Desktop.ViewModels
         private string _search = ""; private Category _filter; private ItemRow _selected; private string _error;
         private readonly CatalogEditor _editor = new CatalogEditor(); private string _pendingImage;
 
+        public CatalogPager Pager { get; }
         public ObservableCollection<ItemRow> Items { get; } = new ObservableCollection<ItemRow>();
         public ObservableCollection<Category> Categories { get; } = new ObservableCollection<Category>();
         public IList<ItemType> Types { get; } = new[] { ItemType.Product, ItemType.Service };
@@ -59,6 +60,7 @@ namespace Notikikassa.Desktop.ViewModels
             NewCategoryCommand = new RelayCommand(NewCategory);
             PickImageCommand = new RelayCommand(PickImage);
             SaveCommand = new RelayCommand(Save);
+            Pager = new CatalogPager(Reload);
             ReloadCategories(); Reload();
         }
 
@@ -68,11 +70,16 @@ namespace Notikikassa.Desktop.ViewModels
             foreach (var c in _ctx.Catalog.ListCategories(_user)) Categories.Add(c);
         }
 
-        private void Reload()
+        private void Reload(int page = 0)
         {
             Items.Clear();
-            foreach (var i in _ctx.Catalog.Search(_user, _search, _filter?.Id, includeInactive: true))
-                Items.Add(new ItemRow { Item = i, Thumb = _ctx.Images.LoadThumb(i.ImagePath) });
+            var text = _search;
+            var category = _filter?.Id;
+            Pager.Load(page, () => _ctx.Browser.Page(_user, text, category, page, false), hits =>
+            {
+                foreach (var hit in hits)
+                    Items.Add(new ItemRow { Item = hit.Item, Thumb = _ctx.Images.LoadThumb(hit.Item.ImagePath) });
+            }, message => Error = message);
         }
 
         private void Load(CatalogItem i)
