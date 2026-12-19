@@ -65,6 +65,36 @@ namespace Notikikassa.Data
             return result;
         }
 
+        // A code is resolved across all categories. Two hits are enough to refuse automatic selection.
+        public CatalogHit Scan(User actor, string input)
+        {
+            var columns = Columns(actor);
+            var code = (input ?? "").Trim();
+            if (code.Length == 0) return null;
+            var ascii = true;
+            foreach (var ch in code) if (ch > 127) ascii = false;
+            string Equal(string field) => ascii ? field + " COLLATE NOCASE = @code"
+                : "(length(" + field + ")=length(@code) AND catalog_contains(" + field + ",@code))";
+            var sql = "SELECT " + columns + UnitColumns +
+                " FROM serialized_assignments a JOIN catalog_items i ON i.uid=a.catalog_item_uid" +
+                " WHERE i.is_active=1 AND i.tracking_mode='serialized' AND a.status='active' AND (" +
+                Equal("a.inventory_code") + " OR " + Equal("a.serial_number") + ")" +
+                " UNION ALL SELECT " + columns + ",NULL,NULL,NULL,NULL,NULL,NULL FROM catalog_items i" +
+                " WHERE i.is_active=1 AND (" + Equal("i.barcode") + " OR " + Equal("i.sku") + ") LIMIT 2";
+            using (var c = _db.Open())
+            using (var cmd = Sql.Cmd(c, sql, "@code", code))
+            using (var reader = cmd.ExecuteReader())
+            {
+                if (!reader.Read()) return null;
+                var hit = Read(reader, true);
+                if (reader.Read()) return null;
+                // A generic barcode for a serialized variant cannot identify the physical unit.
+                if (hit.Unit == null && (hit.Item.TrackingMode == "serialized"
+                    || !string.Equals(hit.Item.Barcode, code, StringComparison.OrdinalIgnoreCase))) return null;
+                return hit;
+            }
+        }
+
         // Only public metadata. The capability is loaded again by GetActive at selection time.
         private static CatalogHit Read(SQLiteDataReader r, bool sale)
         {

@@ -80,6 +80,10 @@ namespace Notikikassa.Data.Tests
                 var assignments = new SerializedAssignmentRepository(temp.Db, secrets);
                 assignments.ApplyServerAssignments(new[] { assignment });
 
+                var browser = new CatalogBrowser(temp.Db);
+                Assert.Equal(assignment.InstanceUid, browser.Scan(owner, assignment.InventoryCode).Unit.InstanceUid);
+                Assert.Equal(assignment.AssignmentUid, browser.Scan(owner, assignment.SerialNumber).Unit.AssignmentUid);
+                Assert.Null(browser.Scan(owner, assignment.InventoryCode).Unit.Capability);
                 Assert.Equal(assignment.Capability, assignments.GetActive(assignment.AssignmentUid).Capability);
 
                 var shifts = new ShiftRepository(temp.Db);

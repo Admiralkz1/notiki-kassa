@@ -20,6 +20,23 @@ SELECT n,printf('%032x',n),'product',1,'Мышь '||n,'SKU-'||n,'BC-'||n,500,200
         }
 
         [Fact]
+        public void Exact_barcode_ignores_partial_matches_and_refuses_sku_collision()
+        {
+            using (var t = new TempDb())
+            {
+                Seed(t.Db, 100);
+                var browser = new CatalogBrowser(t.Db);
+                var user = new User { IsActive = true, Role = Role.Cashier };
+                Assert.Equal(1L, browser.Scan(user, " bc-1 ").Item.Id);
+                Assert.Null(browser.Scan(user, "BC-"));
+                Assert.Null(browser.Scan(user, "SKU-1"));
+                using (var c = t.Db.Open())
+                using (var cmd = Sql.Cmd(c, "UPDATE catalog_items SET sku='BC-1' WHERE id=99")) cmd.ExecuteNonQuery();
+                Assert.Null(browser.Scan(user, "BC-1"));
+            }
+        }
+
+        [Fact]
         public void Pages_are_stable_and_cost_is_owner_only()
         {
             using (var t = new TempDb())
