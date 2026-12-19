@@ -1,4 +1,5 @@
 using System;
+using Notikikassa.Desktop.Services;
 using System.Collections.ObjectModel;
 using System.Windows;
 using Notikikassa.Core.Domain;
@@ -52,13 +53,16 @@ namespace Notikikassa.Desktop.ViewModels
             Error = null; Message = null;
             try
             {
-                var queued = _ctx.Sync.Enroll(_user, Url, Code);
+                var url = Url;
+                var code = Code;
+                var queued = OperationDialog.Run("Подключаем кассу и готовим историю…", () => _ctx.Sync.Enroll(_user, url, code));
                 Code = "";
                 Message = $"Касса подключена к CRM. В очередь отправки добавлена прежняя история: {queued} событий. Отправка идёт в фоне.";
                 _ctx.SyncAgent.RunNow();
             }
             catch (ValidationException ex) { Error = ex.Message; }
             catch (AccessDeniedException ex) { Error = ex.Message; }
+            catch (Exception) { Error = "Не удалось завершить подключение. Проверьте состояние обмена."; }
             Refresh();
         }
 
