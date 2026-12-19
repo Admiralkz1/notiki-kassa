@@ -108,8 +108,19 @@ namespace Notikikassa.Desktop.ViewModels
         public RelayCommand ShowBackupCommand { get; }
         public Visibility BackupVisibility => Permissions.Has(User, Permission.ManageBackups) ? Visibility.Visible : Visibility.Collapsed;
         /// <summary>Предупреждение о давних/неудачных копиях — только владельцу.</summary>
-        public string BackupWarning => !Permissions.Has(User, Permission.ManageBackups) ? null
-            : string.Join(" ", new[] { Notikikassa.Core.Backup.BackupStatus.Warning(_ctx.Settings.Load().LastBackupUtc, System.DateTime.UtcNow), _ctx.BackupState.LastError }.Where(x => !string.IsNullOrEmpty(x)));
+        public string BackupWarning
+        {
+            get
+            {
+                if (!Permissions.Has(User, Permission.ManageBackups)) return null;
+                try
+                {
+                    var warning = Notikikassa.Core.Backup.BackupStatus.Warning(_ctx.Settings.Load().LastBackupUtc, DateTime.UtcNow);
+                    return string.Join(" ", new[] { warning, _ctx.BackupState.LastError }.Where(x => !string.IsNullOrEmpty(x)));
+                }
+                catch (Exception) { return "Настройки резервирования недоступны."; }
+            }
+        }
         public Visibility BackupWarningVisibility => string.IsNullOrEmpty(BackupWarning) ? Visibility.Collapsed : Visibility.Visible;
         public Visibility AnalyticsVisibility => Permissions.Has(User, Permission.ViewAnalytics) ? Visibility.Visible : Visibility.Collapsed;
         public RelayCommand ShowCatalogCommand { get; }
