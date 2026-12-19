@@ -40,6 +40,20 @@ namespace Notikikassa.Core.Tests
                 CategoryName = "К", Quantity = qty, Amount = Money.FromTenge(price * qty), UnitCost = cost.HasValue ? Money.FromTenge(cost.Value) : (Money?)null };
 
         [Fact]
+        public void Payments_use_discounted_lines_and_actual_refund_method_in_period()
+        {
+            _repo.Sales.Add(Line(1, At(18, 9), 1, "A", 1, "X", 1, 200, m: PaymentMethod.Qr));
+            _repo.Sales.Add(Line(1, At(18, 9), 2, "B", 1, "X", 1, 300, m: PaymentMethod.Qr));
+            var refund = Refund(2, 1, At(18, 10), 1, "A", 1, 1, 200);
+            refund.Method = PaymentMethod.KaspiTransfer;
+            _repo.Refunds.Add(refund);
+            var overview = Svc().Overview(_owner, Today);
+            Assert.Equal(Money.FromTenge(500), overview.Payments.Single(x => x.Method == PaymentMethod.Qr).Net);
+            Assert.Equal(-Money.FromTenge(200).Minor, overview.Payments.Single(x => x.Method == PaymentMethod.KaspiTransfer).Net.Minor);
+            Assert.Equal(overview.NetRevenue.Minor, overview.Payments.Sum(x => x.Net.Minor));
+        }
+
+        [Fact]
         public void Cashier_has_no_access_to_analytics()
         {
             Assert.Throws<AccessDeniedException>(() => Svc().Overview(_cashier, Today));

@@ -90,6 +90,10 @@ namespace Notikikassa.Core.Tests
         public bool HasActiveCloseRequest(long shiftId) { var s = GetById(shiftId); return s != null && s.Status == ShiftStatus.Open && s.CloseRequested; }
         public List<ShiftCount> Counts = new List<ShiftCount>();
         public long RecordCount(ShiftCount n, AuditRecord audit) { n.Id = Counts.Count + 1; Counts.Add(n); Events.Add("shift.count_recorded"); return n.Id; }
+        public IList<PaymentTotals> PaymentBreakdown(long shiftId) =>
+            PaymentMethods.Selectable.Select(m => new PaymentTotals { Method = m,
+                Sales = new Money(Sales?.Items.Where(x => x.ShiftId == shiftId && x.PaymentMethod == m).Sum(x => x.Total.Minor) ?? 0),
+                Refunds = new Money(Store?.Refunds.Where(x => x.ShiftId == shiftId && x.PaymentMethod == m).Sum(x => x.Amount.Minor) ?? 0) }).ToList();
         public Money CashSalesTotal(long shiftId) =>
             Sales == null ? Money.Zero : new Money(Sales.Items.Where(x => x.ShiftId == shiftId && x.PaymentMethod == PaymentMethod.Cash).Sum(x => x.Total.Minor));
         public long AddMovement(CashMovement m, AuditRecord audit = null) { m.Id = MovementItems.Count + 1; MovementItems.Add(m); return m.Id; }

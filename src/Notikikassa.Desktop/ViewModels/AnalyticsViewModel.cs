@@ -113,6 +113,7 @@ namespace Notikikassa.Desktop.ViewModels
 
         // Обзор
         public string RevenueText { get; private set; } = "";
+        public IList<PaymentTotals> Payments { get; private set; }
         public string SalesCountText { get; private set; } = "";
         public string UnitsText { get; private set; } = "";
         public string RefundsText { get; private set; } = "";
@@ -161,6 +162,8 @@ namespace Notikikassa.Desktop.ViewModels
                 Error = null;
 
                 var o = a.Overview(_user, range);
+                Payments = o.Payments;
+                Raise(nameof(Payments));
                 RevenueText = o.Revenue.ToString(); SalesCountText = o.SalesCount.ToString(); UnitsText = o.Units.ToString();
                 RefundsText = $"{o.RefundsCount} ({o.RefundsAmount})"; NetText = o.NetRevenue.ToString();
                 AverageText = o.AverageCheck.HasValue ? o.AverageCheck.Value.ToString() : "—";

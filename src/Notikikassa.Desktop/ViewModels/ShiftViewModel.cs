@@ -34,10 +34,11 @@ namespace Notikikassa.Desktop.ViewModels
             ? $"Смена открыта с {_shift.OpenedAt.ToLocalTime():dd.MM.yyyy HH:mm}. Начальная сумма: {_shift.OpeningAmount}."
               + (ShiftService.CanSeeExpectedBeforeClose(_user) ? $" Ожидаемые наличные: {_ctx.Shifts.Expected(_shift)}." : " Перед закрытием пересчитайте наличные в кассе и введите сумму.")
             : (_cashShiftNote ?? "Смена не открыта.");
+        public System.Collections.Generic.IList<PaymentTotals> Payments { get; private set; }
         public string AmountLabel => IsOpen ? "Фактическая сумма наличных в кассе, ₸" : "Начальная сумма наличных, ₸";
 
         public ObservableCollection<string> Movements { get; } = new ObservableCollection<string>();
-        public ObservableCollection<string> AllShifts { get; } = new ObservableCollection<string>();
+        public ObservableCollection<ShiftHistoryRow> AllShifts { get; } = new ObservableCollection<ShiftHistoryRow>();
 
         /// <summary>Открытые смены других сотрудников — владелец может закрыть их по фактическому пересчёту.</summary>
         public ObservableCollection<OpenShiftItem> OtherOpenShifts { get; } = new ObservableCollection<OpenShiftItem>();
@@ -145,6 +146,8 @@ namespace Notikikassa.Desktop.ViewModels
                                  "Возвраты, внесения и изъятия записываются в эту смену от вашего имени. Чтобы продавать самому, закройте её и откройте свою.";
             }
 
+            Payments = _cashShift == null ? null : _ctx.Shifts.Payments(_user, _cashShift.Id);
+            Raise(nameof(Payments));
             Movements.Clear();
             if (_cashShift != null)
                 foreach (var m in _ctx.Shifts.Movements(_user, _cashShift.Id))
@@ -168,7 +171,32 @@ namespace Notikikassa.Desktop.ViewModels
                     var line = $"{who}: {s.OpenedAt.ToLocalTime():dd.MM.yyyy HH:mm} — " + (s.ClosedAt.HasValue ? s.ClosedAt.Value.ToLocalTime().ToString("HH:mm") : "открыта");
                     if (s.Status == ShiftStatus.Closed)
                         line += $" · ожидалось {s.ExpectedClosingAmount}, факт {s.ActualClosingAmount}, разница {s.Difference}";
-                    AllShifts.Add(line);
+                    AllShifts.Add(new ShiftHistoryRow(line, () => _ctx.Shifts.Payments(_user, s.Id)));
+                }
+            }
+        }
+    }
+
+    public class ShiftHistoryRow : ViewModelBase
+    {
+        private readonly Func<System.Collections.Generic.IList<PaymentTotals>> _load;
+        private bool _expanded;
+        public ShiftHistoryRow(string title, Func<System.Collections.Generic.IList<PaymentTotals>> load)
+        {
+            Title = title;
+            _load = load;
+        }
+        public string Title { get; }
+        public System.Collections.Generic.IList<PaymentTotals> Payments { get; private set; }
+        public bool Expanded
+        {
+            get => _expanded;
+            set
+            {
+                if (Set(ref _expanded, value) && value)
+                {
+                    Payments = _load();
+                    Raise(nameof(Payments));
                 }
             }
         }
