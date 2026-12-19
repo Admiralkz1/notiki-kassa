@@ -252,6 +252,7 @@ namespace Notikikassa.Data.Tests
                 var src = new ImportSource(e.T.Db);
                 var catalog = JObject.Parse(src.CatalogImportJson("db1"));
                 Assert.Equal("db1", (string)catalog["database_id"]);
+                Assert.Equal("db1", (string)catalog["import_uid"]);
                 Assert.Equal(e.Mice.Uid, (string)catalog["categories"][0]["uid"]);
                 Assert.Equal(e.Mouse.Uid, (string)catalog["items"][0]["uid"]);
                 Assert.Equal(e.Mice.Uid, (string)catalog["items"][0]["category_uid"]);

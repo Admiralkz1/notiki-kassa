@@ -280,7 +280,7 @@ namespace Notikikassa.Data
                         });
                 tx.Commit();
             }
-            return new JObject { ["database_id"] = databaseId, ["history"] = history, ["categories"] = categories, ["items"] = items }.ToString(Newtonsoft.Json.Formatting.None);
+            return new JObject { ["database_id"] = databaseId, ["import_uid"] = databaseId, ["history"] = history, ["categories"] = categories, ["items"] = items }.ToString(Newtonsoft.Json.Formatting.None);
         }
 
         public string StaffImportJson(string databaseId)

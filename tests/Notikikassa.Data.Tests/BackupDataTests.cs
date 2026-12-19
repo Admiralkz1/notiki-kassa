@@ -15,6 +15,25 @@ namespace Notikikassa.Data.Tests
 {
     public class BackupDataTests
     {
+        [Fact]
+        public void SettingsUpdatesPreserveIndependentFieldsAndRecoverPreviousFile()
+        {
+            using (var db = new TempDb())
+            {
+                var path = Path.Combine(db.Dir, "settings.ini");
+                var store = new SettingsStore(path);
+                System.Threading.Tasks.Parallel.Invoke(
+                    () => store.Update(s => s.MaxImageMb = 24),
+                    () => new SettingsStore(path).Update(s => s.BackupFolder = "external"));
+                Assert.Equal(24, store.Load().MaxImageMb);
+                Assert.Equal("external", store.Load().BackupFolder);
+                store.Update(s => s.MaxImageMb = 12);
+                File.Delete(path);
+                Assert.Equal(24, store.Load().MaxImageMb);
+                Assert.Empty(Directory.GetFiles(db.Dir, "*.tmp"));
+            }
+        }
+
         private class Clock : IClock { public DateTime UtcNow { get; set; } = new DateTime(2026, 11, 17, 8, 0, 0, DateTimeKind.Utc); }
 
         private class Env : IDisposable
