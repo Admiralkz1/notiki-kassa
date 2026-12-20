@@ -170,16 +170,15 @@ namespace Notikikassa.Desktop.ViewModels
             var code = SearchText.Trim();
             try
             {
-                var hits = _ctx.Browser.Page(_user, code, null, 0, true);
-                var matches = hits.Where(c => c.Unit?.MatchesScan(code) == true).ToList();
-                if (hits.Count > Data.CatalogBrowser.PageSize || matches.Count != 1 || hits.Any(c =>
-                    string.Equals(c.Item.Barcode, code, System.StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(c.Item.Sku, code, System.StringComparison.OrdinalIgnoreCase)))
+                var hit = _ctx.Browser.Scan(_user, code);
+                if (hit == null)
                 {
-                    Error = "Нет однозначного совпадения. Выберите экземпляр вручную.";
+                    Error = "Нет однозначного совпадения. Проверьте код или выберите товар вручную.";
+                    if (FilterCategory != null) FilterCategory = null;
                     return;
                 }
-                AddSerialized(matches[0].Item, matches[0].Unit);
+                if (hit.Unit != null) AddSerialized(hit.Item, hit.Unit);
+                else Add(hit.Item);
                 if (Error == null) SearchText = "";
             }
             catch (System.Exception) { Error = "Не удалось проверить код. Повторите поиск."; }
@@ -219,7 +218,8 @@ namespace Notikikassa.Desktop.ViewModels
             try
             {
                 var current = _ctx.SerializedAssignments?.GetActive(assignment.AssignmentUid);
-                if (current == null) throw new ValidationException("Этот экземпляр уже использован или назначение отозвано. Синхронизируйте кассу.");
+                if (current == null || current.InstanceUid != assignment.InstanceUid || current.Generation != assignment.Generation
+                    || current.CatalogItemUid != item.Uid || current.SalePrice != assignment.SalePrice) throw new ValidationException("Этот экземпляр уже использован или назначение отозвано. Синхронизируйте кассу.");
                 _cart.AddSerialized(item, current);
                 Error = null;
             }

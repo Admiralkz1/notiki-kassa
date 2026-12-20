@@ -306,7 +306,7 @@
               </TextBox.InputBindings>
             </TextBox>
           </DockPanel>
-          <TextBlock DockPanel.Dock="Top" Margin="0,0,0,6" TextWrapping="Wrap" Text="Введите серийный номер или сканируйте QR в поле поиска. Enter добавит точное совпадение по всем категориям."/>
+          <TextBlock DockPanel.Dock="Top" Margin="0,0,0,6" TextWrapping="Wrap" Text="Введите серийный номер или сканируйте QR либо штрихкод в поле поиска. Enter добавит точное совпадение по всем категориям."/>
           <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,6">
             <Button Content="Назад" Command="{Binding Pager.Previous}" Padding="10,4"/>
             <TextBlock Text="{Binding Pager.Label}" Margin="12,0" VerticalAlignment="Center"/>
