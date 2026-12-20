@@ -51,6 +51,23 @@ SELECT n,printf('%032x',n),'product',1,'Мышь '||n,'SKU-'||n,'BC-'||n,500,200
         }
 
         [Fact]
+        public void Scanner_probes_all_four_code_indexes_without_a_catalog_scan()
+        {
+            using (var t = new TempDb())
+            {
+                Seed(t.Db, 2);
+                var plan = new System.Collections.Generic.List<string>();
+                using (var c = t.Db.Open())
+                using (var cmd = Sql.Cmd(c, "EXPLAIN QUERY PLAN " + CatalogBrowser.IndexedScan("i.id"), "@code", "BC-2"))
+                using (var r = cmd.ExecuteReader())
+                    while (r.Read()) plan.Add(r.GetString(3));
+                foreach (var index in new[] { "ix_active_inventory_code", "ix_active_serial_number", "ix_catalog_scan_barcode", "ix_catalog_scan_sku" })
+                    Assert.Contains(plan, x => x.Contains("SEARCH") && x.Contains(index));
+                Assert.DoesNotContain(plan, x => x.StartsWith("SCAN "));
+            }
+        }
+
+        [Fact]
         public void Exact_barcode_ignores_partial_matches_and_refuses_sku_collision()
         {
             using (var t = new TempDb())
@@ -59,8 +76,11 @@ SELECT n,printf('%032x',n),'product',1,'Мышь '||n,'SKU-'||n,'BC-'||n,500,200
                 var browser = new CatalogBrowser(t.Db);
                 var user = new User { IsActive = true, Role = Role.Cashier };
                 Assert.Equal(1L, browser.Scan(user, " bc-1 ").Item.Id);
+                using (var c = t.Db.Open())
+                using (var cmd = Sql.Cmd(c, "UPDATE catalog_items SET sku='bc-1' WHERE id=1")) cmd.ExecuteNonQuery();
+                Assert.Equal(1L, browser.Scan(user, "BC-1").Item.Id);
                 Assert.Null(browser.Scan(user, "BC-"));
-                Assert.Null(browser.Scan(user, "SKU-1"));
+                Assert.Null(browser.Scan(user, "SKU-2"));
                 using (var c = t.Db.Open())
                 using (var cmd = Sql.Cmd(c, "UPDATE catalog_items SET sku='BC-1' WHERE id=99")) cmd.ExecuteNonQuery();
                 Assert.Null(browser.Scan(user, "BC-1"));
