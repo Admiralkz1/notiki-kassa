@@ -7,6 +7,37 @@ namespace Notikikassa.Data.Tests
 {
     public class CatalogBrowserTests
     {
+        private readonly Xunit.Abstractions.ITestOutputHelper output;
+        public CatalogBrowserTests(Xunit.Abstractions.ITestOutputHelper output) { this.output = output; }
+
+        [Theory]
+        [InlineData(10000)]
+        [InlineData(50000)]
+        [InlineData(100000)]
+        public void Large_catalog_pages_and_exact_scan(int count)
+        {
+            using (var t = new TempDb())
+            {
+                Seed(t.Db, count);
+                var browser = new CatalogBrowser(t.Db);
+                var cashier = new User { IsActive = true, Role = Role.Cashier };
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                var first = browser.Page(cashier, "", null, 0, true);
+                Assert.Equal(CatalogBrowser.PageSize + 1, first.Count);
+                output.WriteLine("Rows {0}, first page {1} ms", count, timer.ElapsedMilliseconds);
+                timer.Restart();
+                var last = browser.Page(cashier, "мышь", 1, count / CatalogBrowser.PageSize - 1, true);
+                Assert.Equal(CatalogBrowser.PageSize, last.Count);
+                Assert.Empty(last.Select(x => x.Item.Id).Intersect(first.Select(x => x.Item.Id)));
+                Assert.All(last, x => Assert.Null(x.Item.PurchasePrice));
+                output.WriteLine("Filtered last page {0} ms", timer.ElapsedMilliseconds);
+                timer.Restart();
+                Assert.Equal((long)count, browser.Scan(cashier, "BC-" + count).Item.Id);
+                Assert.Null(browser.Scan(cashier, "BC-0"));
+                output.WriteLine("Exact hit + miss {0} ms", timer.ElapsedMilliseconds);
+            }
+        }
+
         private static void Seed(Db db, int count)
         {
             new MigrationRunner(db).Migrate();
