@@ -140,6 +140,14 @@ namespace Notikikassa.Data.Tests
         }
 
         [Fact]
+        public void Unknown_history_kind_cannot_be_counted_as_queued()
+        {
+            using (var e = new Env())
+            using (var c = e.T.Db.Open())
+                Assert.Throws<System.InvalidOperationException>(() => HistoryBackfill.EnqueueHistorical(c, "unknown", 1));
+        }
+
+        [Fact]
         public void History_crosses_batch_boundaries_without_reordering_ties_or_replaying_existing_events()
         {
             using (var e = new Env())
