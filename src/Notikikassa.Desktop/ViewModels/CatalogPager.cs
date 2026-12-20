@@ -8,8 +8,28 @@ using Notikikassa.Data;
 
 namespace Notikikassa.Desktop.ViewModels
 {
+    public abstract class ThumbnailRow : ViewModelBase
+    {
+        public System.Windows.Media.ImageSource Thumb { get; private set; }
+
+        public async void LoadImage(Services.ImageStore store, string path, CancellationToken token)
+        {
+            try
+            {
+                var image = await store.ThumbnailAsync(path, token);
+                if (token.IsCancellationRequested) return;
+                Thumb = image;
+                Raise(nameof(Thumb));
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception) { /* A broken thumbnail must never block a sale. */ }
+        }
+    }
+
     public sealed class CatalogPager : ViewModelBase
     {
+        private CancellationTokenSource _images = new CancellationTokenSource();
+        public CancellationToken ImageToken => _images.Token;
         private int _page, _revision;
         private bool _next, _loading;
         private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
@@ -25,6 +45,9 @@ namespace Notikikassa.Desktop.ViewModels
 
         public void Invalidate()
         {
+            _images.Cancel();
+            _images.Dispose();
+            _images = new CancellationTokenSource();
             _revision++;
             _loading = true;
             Raise(nameof(Label));

@@ -13,11 +13,10 @@ namespace Notikikassa.Desktop.ViewModels
         public string Title { get; set; }
     }
 
-    public class ItemCardViewModel
+    public class ItemCardViewModel : ThumbnailRow
     {
         public CatalogItem Item { get; set; }
         public SerializedAssignment Assignment { get; set; }
-        public System.Windows.Media.ImageSource Thumb { get; set; }
         public string Name => Item.Name;
         public Visibility CodeVisibility => Assignment == null ? Visibility.Collapsed : Visibility.Visible;
         public string InstanceCode => Assignment == null ? "" : (string.IsNullOrWhiteSpace(Assignment.SerialNumber) ? Assignment.InventoryCode : Assignment.SerialNumber + " · " + Assignment.InventoryCode);
@@ -203,7 +202,6 @@ namespace Notikikassa.Desktop.ViewModels
                     return new ItemCardViewModel
                     {
                         Item = item, Assignment = assignment, Stock = info,
-                        Thumb = _ctx.Images.LoadThumb(item.ImagePath),
                         AddCommand = new RelayCommand(() =>
                         {
                             if (assignment == null) Add(item);
@@ -211,6 +209,7 @@ namespace Notikikassa.Desktop.ViewModels
                         })
                     };
                 }).ToList();
+                foreach (var card in cards) card.LoadImage(_ctx.Images, card.Item.ImagePath, Pager.ImageToken);
                 for (int i = 0; i < cards.Count; i += 4) Cards.Add(cards.Skip(i).Take(4).ToArray());
             }, message => Error = message);
         }
