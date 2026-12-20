@@ -17,10 +17,12 @@ namespace Notikikassa.Desktop.ViewModels
     {
         public CatalogItem Item { get; set; }
         public SerializedAssignment Assignment { get; set; }
+        public int UnitCount { get; set; }
+        public long MinimumPrice { get; set; }
         public string Name => Item.Name;
-        public Visibility CodeVisibility => Assignment == null ? Visibility.Collapsed : Visibility.Visible;
-        public string InstanceCode => Assignment == null ? "" : (string.IsNullOrWhiteSpace(Assignment.SerialNumber) ? Assignment.InventoryCode : Assignment.SerialNumber + " · " + Assignment.InventoryCode);
-        public string PriceText => Assignment == null ? Item.SalePrice.ToString() : new Money(Assignment.SalePrice).ToString();
+        public Visibility CodeVisibility => Assignment == null && UnitCount == 0 ? Visibility.Collapsed : Visibility.Visible;
+        public string InstanceCode => Assignment == null ? "Выбрать экземпляр · " + UnitCount : (string.IsNullOrWhiteSpace(Assignment.SerialNumber) ? Assignment.InventoryCode : Assignment.SerialNumber + " · " + Assignment.InventoryCode);
+        public string PriceText => UnitCount > 0 ? "от " + new Money(MinimumPrice) : Assignment == null ? Item.SalePrice.ToString() : new Money(Assignment.SalePrice).ToString();
         public RelayCommand AddCommand { get; set; }
         /// <summary>Остаток по данным CRM (только показ); null — склад по этой позиции не ведётся или данных ещё нет.</summary>
         public StockInfo Stock { get; set; }
@@ -61,6 +63,16 @@ namespace Notikikassa.Desktop.ViewModels
         private string _discountText = ""; private string _discountError; private string _stockWarning;
         private PaymentOption _payment; private string _lastSale;
 
+        private long? _variant;
+        private int _returnPage;
+        public Visibility BackVisibility => _variant.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        public RelayCommand BackCommand { get; }
+        private void SelectVariant(long? id)
+        {
+            _variant = id;
+            Raise(nameof(BackVisibility));
+        }
+
         public CatalogPager Pager { get; }
         public ObservableCollection<ItemCardViewModel[]> Cards { get; } = new ObservableCollection<ItemCardViewModel[]>();
         public ObservableCollection<Category> Categories { get; } = new ObservableCollection<Category>();
@@ -94,13 +106,14 @@ namespace Notikikassa.Desktop.ViewModels
             set
             {
                 if (!Set(ref _search, value)) return;
+                SelectVariant(null);
                 _typing.Stop();
                 Cards.Clear();
                 Pager.Invalidate();
                 _typing.Start();
             }
         }
-        public Category FilterCategory { get => _filter; set { if (Set(ref _filter, value)) ReloadCards(); } }
+        public Category FilterCategory { get => _filter; set { if (Set(ref _filter, value)) { SelectVariant(null); ReloadCards(); } } }
         public PaymentOption Payment { get => _payment; set => Set(ref _payment, value); }
         public string Error { get => _error; set => Set(ref _error, value); }
         /// <summary>Предупреждение об остатке (не запрет): продажа из-за остатка не блокируется, офлайн остаток может быть устаревшим.</summary>
@@ -155,6 +168,7 @@ namespace Notikikassa.Desktop.ViewModels
             }, () => !_busy && _lastSaleId > 0);
             CompleteCommand = new RelayCommand(Complete, () => !_busy && HasShift && !_cart.IsEmpty && DiscountError == null);
             SetDiscountCommand = new ParamCommand(p => DiscountText = (string)p ?? "");
+            BackCommand = new RelayCommand(() => { SelectVariant(null); ReloadCards(_returnPage); });
             Pager = new CatalogPager(ReloadCards);
             _typing.Tick += (sender, args) => ReloadCards();
             ScanCommand = new RelayCommand(Scan);
@@ -190,9 +204,10 @@ namespace Notikikassa.Desktop.ViewModels
             Cards.Clear();
             var text = SearchText;
             var category = FilterCategory?.Id;
-            Pager.Load(page, () => _ctx.Browser.Page(_user, text, category, page, true), hits =>
+            var variant = _variant;
+            Pager.Load(page, () => _ctx.Browser.Page(_user, text, category, page, true, variant), hits =>
             {
-                var stock = SafeStock(hits.Where(h => h.Unit == null).Select(h => h.Item.Id));
+                var stock = SafeStock(hits.Where(h => h.Item.TrackingMode != "serialized").Select(h => h.Item.Id));
                 var cards = hits.Select(hit =>
                 {
                     var item = hit.Item;
@@ -201,9 +216,16 @@ namespace Notikikassa.Desktop.ViewModels
                     return new ItemCardViewModel
                     {
                         Item = item, Assignment = assignment, Stock = info,
+                        UnitCount = hit.UnitCount, MinimumPrice = hit.MinimumPrice,
                         AddCommand = new RelayCommand(() =>
                         {
-                            if (assignment == null) Add(item);
+                            if (assignment == null && item.TrackingMode == "serialized")
+                            {
+                                _returnPage = page;
+                                SelectVariant(item.Id);
+                                ReloadCards();
+                            }
+                            else if (assignment == null) Add(item);
                             else AddSerialized(item, assignment);
                         })
                     };
