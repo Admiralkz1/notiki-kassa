@@ -20,6 +20,7 @@ PrivilegesRequired=admin
 ; 6.3 = Windows 8.1
 MinVersion=6.3
 WizardStyle=modern
+AppMutex=Global\Notikikassa.SingleInstance
 CloseApplications=yes
 RestartApplications=no
 UninstallDisplayIcon={app}\Notikikassa.exe

@@ -500,6 +500,9 @@
           <TextBlock Text="{Binding TerminalText}" Style="{StaticResource Hint}" Margin="0,0,0,12"/>
           <Button Style="{StaticResource PrimaryButton}" Content="Синхронизировать сейчас" Command="{Binding SyncNowCommand}" HorizontalAlignment="Left"/>
 
+          <TextBlock Text="{Binding InstalledVersion}" FontWeight="Bold" Margin="0,12,0,2"/>
+          <TextBlock Text="{Binding ReleaseText}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+          <Button Content="Проверить и обновить кассу" Command="{Binding UpdateCommand}" HorizontalAlignment="Left"/>
           <TextBlock Text="Регистрация кассы" FontWeight="Bold" FontSize="18" Margin="0,16,0,2"/>
           <TextBlock Style="{StaticResource Hint}" Text="Владелец создаёт кассу в CRM и получает одноразовый код регистрации (действует 15 минут). Код кассы в программе должен совпадать с кодом в CRM. После подключения в очередь добавится вся прежняя история продаж; продажи без интернета продолжают работать."/>
           <TextBlock Text="Адрес CRM" Margin="0,8,0,0"/>
