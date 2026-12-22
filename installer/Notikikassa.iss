@@ -1,6 +1,6 @@
-; Установщик Notiki kassa. Сборка: ISCC.exe /DAppVersion=1.0.0 installer\Notikikassa.iss  ->  dist\Notikikassa-Setup.exe
+; Установщик Notiki kassa. Сборка: ISCC.exe /DAppVersion=1.1.0 installer\Notikikassa.iss  ->  dist\Notikikassa-Setup.exe
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.1.0"
 #endif
 
 [Setup]

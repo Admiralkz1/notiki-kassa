@@ -12,7 +12,7 @@ namespace Notikikassa.Desktop.ViewModels
     /// <summary>Экран «Подключение к CRM» (только владелец): регистрация кассы по коду, состояние обмена, отклонённые события.</summary>
     public class CrmConnectionViewModel : ViewModelBase, IDisposable
     {
-        public const string DefaultUrl = "https://crm-dev.notiki.kz";
+        public const string DefaultUrl = "https://crm.notiki.kz";
         private readonly AppServices _ctx; private readonly User _user;
         private string _url, _code = "", _error, _message;
 
