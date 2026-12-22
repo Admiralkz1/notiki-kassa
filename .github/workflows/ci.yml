@@ -53,7 +53,7 @@ jobs:
       - name: Build installer
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          & $iscc "/DAppVersion=1.0.0" installer\Notikikassa.iss
+          & $iscc "/DAppVersion=1.1.0" installer\Notikikassa.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed: $LASTEXITCODE" }
           if (-not (Test-Path dist\Notikikassa-Setup.exe)) { throw "Notikikassa-Setup.exe not produced" }
       - uses: actions/upload-artifact@v4

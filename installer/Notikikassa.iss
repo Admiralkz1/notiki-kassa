@@ -1,6 +1,6 @@
-; Установщик Notiki kassa. Сборка: ISCC.exe /DAppVersion=1.0.0 installer\Notikikassa.iss  ->  dist\Notikikassa-Setup.exe
+; Установщик Notiki kassa. Сборка: ISCC.exe /DAppVersion=1.1.0 installer\Notikikassa.iss  ->  dist\Notikikassa-Setup.exe
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.1.0"
 #endif
 
 [Setup]
@@ -20,6 +20,7 @@ PrivilegesRequired=admin
 ; 6.3 = Windows 8.1
 MinVersion=6.3
 WizardStyle=modern
+AppMutex=Global\Notikikassa.SingleInstance
 CloseApplications=yes
 RestartApplications=no
 UninstallDisplayIcon={app}\Notikikassa.exe

@@ -12,7 +12,7 @@ namespace Notikikassa.Desktop.ViewModels
     /// <summary>Экран «Подключение к CRM» (только владелец): регистрация кассы по коду, состояние обмена, отклонённые события.</summary>
     public class CrmConnectionViewModel : ViewModelBase, IDisposable
     {
-        public const string DefaultUrl = "https://crm-dev.notiki.kz";
+        public const string DefaultUrl = KassaRelease.Production;
         private readonly AppServices _ctx; private readonly User _user;
         private string _url, _code = "", _error, _message;
 
@@ -33,8 +33,58 @@ namespace Notikikassa.Desktop.ViewModels
             _url = _ctx.SyncState.BaseUrl ?? DefaultUrl;
             EnrollCommand = new RelayCommand(Enroll);
             SyncNowCommand = new RelayCommand(() => { _ctx.SyncAgent.RunNow(); Message = "Синхронизация запущена. Состояние обновится через несколько секунд."; });
+            UpdateCommand = new RelayCommand(() => CheckRelease(true));
             Refresh();
+            CheckRelease(false);
             _ctx.SyncChanged += OnSyncChanged;
+        }
+
+        public RelayCommand UpdateCommand { get; }
+        private bool _checking;
+        private string _releaseText;
+        public string ReleaseText { get => _releaseText; set => Set(ref _releaseText, value); }
+        public string InstalledVersion => "Версия кассы " + typeof(App).Assembly.GetName().Version.ToString(3);
+
+        private bool ReadyToInstall() => !_disposed && !_ctx.CartHasItems &&
+            KassaRelease.Allowed(_ctx.Sync.Status()) && _ctx.Shifts.GetOpenForTerminal() == null;
+
+        private async void CheckRelease(bool install)
+        {
+            if (_checking || _disposed) return;
+            _checking = true;
+            try
+            {
+                var status = _ctx.Sync.Status();
+                if (!status.Registered || status.BaseUrl != DefaultUrl || status.TerminalBlocked)
+                {
+                    ReleaseText = "Проверка обновлений доступна после подключения к рабочей CRM.";
+                    return;
+                }
+                ReleaseText = "Проверяем версию…";
+                var release = await ReleaseCheck.Check();
+                if (_disposed) return;
+                ReleaseText = release == null ? "Обновлений нет." : $"Доступна версия {release.Number}.";
+                if (!install || release == null) return;
+                const string wait = "Закройте смену, очистите корзину и завершите синхронизацию без ошибок.";
+                if (!ReadyToInstall()) { ReleaseText = wait; return; }
+                ReleaseText = "Загружаем установщик и проверяем контрольную сумму…";
+                var path = await ReleaseCheck.Download(release);
+                if (!ReadyToInstall()) { ReleaseText = wait; return; }
+                if (MessageBox.Show($"Установить версию {release.Number}? Касса закроется. Подтвердите установку в Windows.",
+                    "Обновление кассы", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+                { ReleaseText = "Установка отложена."; return; }
+                if (!ReadyToInstall()) { ReleaseText = wait; return; }
+                using (var file = System.IO.File.OpenRead(path))
+                {
+                    release.Verify(file);
+                    using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path)
+                        { UseShellExecute = true, Verb = "runas", WorkingDirectory = System.IO.Path.GetDirectoryName(path) });
+                    if (process == null) throw new InvalidOperationException();
+                }
+                Application.Current.Shutdown();
+            }
+            catch (Exception) { ReleaseText = "Не удалось проверить или установить обновление. Повторите позже. Продажи доступны в прежнем режиме."; }
+            finally { _checking = false; }
         }
 
         private bool _disposed;

@@ -104,7 +104,7 @@ namespace Notikikassa.Core.Sync
         {
             var u = (url ?? "").Trim().TrimEnd('/');
             if (!Uri.TryCreate(u, UriKind.Absolute, out var parsed) || parsed.Scheme != Uri.UriSchemeHttps || string.IsNullOrEmpty(parsed.Host))
-                throw new ValidationException("Адрес CRM должен начинаться с https:// (например https://crm-dev.notiki.kz).");
+                throw new ValidationException("Адрес CRM должен начинаться с https:// (например https://crm.notiki.kz).");
             return parsed.GetLeftPart(UriPartial.Authority);
         }
 

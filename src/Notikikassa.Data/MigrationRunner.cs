@@ -42,50 +42,97 @@ namespace Notikikassa.Data
             }
         }
 
-        /// <summary>Применяет недостающие миграции; каждая в своей транзакции. При ошибке откат, ранее применённые сохраняются.</summary>
+        /// <summary>Применяет недостающие миграции; для схем 7 и 8 проверяет сохранность истории до фиксации пакета.</summary>
         public int Migrate()
         {
             var current = CurrentVersion();
             using (var c = _db.Open())
             {
-                foreach (var m in _migrations.Where(x => x.Key > current))
+                var pending = _migrations.Where(m => m.Key > current).ToArray();
+                // Ноябрьская автономная база обновляется до проверенной схемы одним пакетом.
+                // При сбое не оставляем магазин на промежуточной версии.
+                if ((current == 7 || current == 8) && pending.Length > 0)
                 {
-                    // Миграция, пересоздающая таблицу (SQLite не умеет менять CHECK на месте), помечается первой строкой "-- no-fk":
-                    // проверка внешних ключей отключается ДО транзакции (внутри транзакции PRAGMA не действует),
-                    // перед COMMIT проверяется целостность связей, после — проверка включается обратно.
-                    var noFk = m.Value.TrimStart().StartsWith("-- no-fk", StringComparison.OrdinalIgnoreCase);
-                    if (noFk) Exec(c, "PRAGMA foreign_keys=OFF");
-                    try
-                    {
-                        using (var tx = c.BeginTransaction())
-                        {
-                            try
-                            {
-                                Exec(c, m.Value);
-                                if (noFk) EnsureNoForeignKeyViolations(c);
-                                using (var cmd = c.CreateCommand())
-                                {
-                                    cmd.CommandText = "INSERT INTO schema_version(version, applied_at) VALUES(@v, @t)";
-                                    cmd.Parameters.AddWithValue("@v", m.Key);
-                                    cmd.Parameters.AddWithValue("@t", Db.Iso(DateTime.UtcNow));
-                                    cmd.ExecuteNonQuery();
-                                }
-                                tx.Commit();
-                            }
-                            catch (Exception ex)
-                            {
-                                tx.Rollback();
-                                throw new InvalidOperationException($"Ошибка миграции {m.Key}: {ex.Message}", ex);
-                            }
-                        }
-                    }
-                    finally
-                    {
-                        if (noFk) Exec(c, "PRAGMA foreign_keys=ON");
-                    }
+                    var legacy = pending.Where(m => m.Key <= 22).ToArray();
+                    if (legacy.Length > 0) Apply(c, legacy, true);
+                    pending = pending.Where(m => m.Key > 22).ToArray();
                 }
+                foreach (var migration in pending) Apply(c, new[] { migration }, false);
             }
             return CurrentVersion();
+        }
+
+        private static void Apply(System.Data.SQLite.SQLiteConnection c, KeyValuePair<int, string>[] batch, bool legacy)
+        {
+            var noFk = batch.Any(m => m.Value.TrimStart().StartsWith("-- no-fk", StringComparison.OrdinalIgnoreCase));
+            if (noFk) Exec(c, "PRAGMA foreign_keys=OFF");
+            int version = batch[0].Key;
+            try
+            {
+                using (var tx = c.BeginTransaction())
+                {
+                    var snapshot = legacy ? Snapshot(c) : null;
+                    foreach (var m in batch)
+                    {
+                        version = m.Key;
+                        Exec(c, m.Value);
+                        using (var cmd = c.CreateCommand())
+                        {
+                            cmd.CommandText = "INSERT INTO schema_version(version, applied_at) VALUES(@v, @t)";
+                            cmd.Parameters.AddWithValue("@v", version);
+                            cmd.Parameters.AddWithValue("@t", Db.Iso(DateTime.UtcNow));
+                            cmd.ExecuteNonQuery();
+                        }
+                    }
+                    if (legacy || noFk) EnsureNoForeignKeyViolations(c);
+                    if (legacy) Verify(c, snapshot);
+                    tx.Commit();
+                }
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException($"Ошибка миграции {version}: {ex.Message}", ex);
+            }
+            finally
+            {
+                if (noFk) Exec(c, "PRAGMA foreign_keys=ON");
+            }
+        }
+
+        // Compare original columns only, including IDs, monetary values and line snapshots.
+        private static Dictionary<string, string> Snapshot(System.Data.SQLite.SQLiteConnection c)
+        {
+            var tables = new Dictionary<string, string>();
+            foreach (var table in new[] { "sales", "sale_items", "refunds", "refund_items", "catalog_items",
+                "categories", "kassa_shifts", "kassa_movements" })
+            {
+                var columns = new List<string>();
+                using (var cmd = c.CreateCommand())
+                {
+                    cmd.CommandText = $"PRAGMA table_info({table})";
+                    using (var reader = cmd.ExecuteReader())
+                        while (reader.Read()) columns.Add("[" + reader.GetString(1).Replace("]", "]]") + "]");
+                }
+                tables[table] = string.Join(",", columns);
+                Exec(c, $"CREATE TEMP TABLE old_{table} AS SELECT * FROM {table}");
+            }
+            return tables;
+        }
+
+        private static void Verify(System.Data.SQLite.SQLiteConnection c, Dictionary<string, string> tables)
+        {
+            foreach (var pair in tables)
+            {
+                using (var cmd = c.CreateCommand())
+                {
+                    var table = pair.Key;
+                    cmd.CommandText = $@"SELECT (SELECT COUNT(*) FROM old_{table}) <> (SELECT COUNT(*) FROM {table})
+                        OR EXISTS(SELECT * FROM old_{table} EXCEPT SELECT {pair.Value} FROM {table})";
+                    if (Convert.ToInt32(cmd.ExecuteScalar()) != 0)
+                        throw new InvalidOperationException($"При сверке данных обнаружено расхождение ({table}). Обновление отменено.");
+                    Exec(c, $"DROP TABLE temp.old_{table}");
+                }
+            }
         }
 
         private static void EnsureNoForeignKeyViolations(System.Data.SQLite.SQLiteConnection c)
@@ -113,7 +160,7 @@ namespace Notikikassa.Data
             using (var cmd = c.CreateCommand()) { cmd.CommandText = sql; cmd.ExecuteNonQuery(); }
         }
 
-        private static IEnumerable<KeyValuePair<int, string>> LoadEmbedded()
+        internal static IEnumerable<KeyValuePair<int, string>> LoadEmbedded()
         {
             var asm = Assembly.GetExecutingAssembly();
             foreach (var name in asm.GetManifestResourceNames().Where(n => n.EndsWith(".sql")))
