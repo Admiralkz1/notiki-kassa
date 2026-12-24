@@ -38,7 +38,7 @@ namespace Notikikassa.Data
         }
 
         private const string UnitColumns = ",a.assignment_uid,a.instance_uid,a.serial_number,a.inventory_code,a.sale_price_minor,a.generation";
-        private const string ItemMatch = "(catalog_contains(i.name,@q) OR catalog_contains(i.sku,@q) OR catalog_contains(i.barcode,@q))";
+        private const string ItemMatch = "(catalog_contains(i.name,@q) OR catalog_contains(i.search_terms,@q) OR catalog_contains(i.sku,@q) OR catalog_contains(i.barcode,@q))";
         private const string UnitMatch = "(catalog_contains(a.serial_number,@q) OR catalog_contains(a.inventory_code,@q))";
 
         // One lookahead row, no count query or unbounded materialization.

@@ -150,6 +150,7 @@ namespace Notikikassa.Sync
                         Type = (string)i["type"], Uid = (string)i["uid"], Name = (string)i["name"], SortOrder = (int?)i["sort_order"] ?? 0,
                         HasMainPhoto = i.Property("main_photo_hash") != null, MainPhotoHash = (string)i["main_photo_hash"],
                         IsActive = (bool?)i["is_active"] ?? false, CategoryUid = (string)i["category_uid"], ItemType = (string)i["item_type"],
+                        SearchTerms = (string)i["search_terms"],
                         Description = (string)i["description"], Sku = (string)i["sku"], Barcode = (string)i["barcode"],
                         SalePrice = Integer(i["sale_price"]) ?? 0, PurchasePrice = Integer(i["purchase_price"]), TrackingMode = (string)i["tracking_mode"] ?? "quantity",
                         Role = (string)i["role"], Allowed = (bool?)i["allowed"] ?? false, LocalUid = (string)i["local_uid"], ItemUid = (string)i["item_uid"],

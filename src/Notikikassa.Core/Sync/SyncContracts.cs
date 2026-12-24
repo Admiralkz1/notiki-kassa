@@ -107,6 +107,7 @@ namespace Notikikassa.Core.Sync
         /// <summary>product | service.</summary>
         public string ItemType { get; set; }
         public string Description { get; set; }
+        public string SearchTerms { get; set; }
         public string Sku { get; set; }
         public string Barcode { get; set; }
         public long SalePrice { get; set; }

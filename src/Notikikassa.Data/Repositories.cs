@@ -177,7 +177,7 @@ namespace Notikikassa.Data
             if (!string.IsNullOrWhiteSpace(text))
             {
                 // Поиск по названию, артикулу и штрихкоду; LIKE-символы экранируются.
-                sql += " AND (name LIKE @q ESCAPE '\\' OR sku LIKE @q ESCAPE '\\' OR barcode LIKE @q ESCAPE '\\')";
+                sql += " AND (name LIKE @q ESCAPE '\\' OR search_terms LIKE @q ESCAPE '\\' OR sku LIKE @q ESCAPE '\\' OR barcode LIKE @q ESCAPE '\\')";
                 kv.Add("@q"); kv.Add("%" + text.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%");
             }
             sql += " ORDER BY is_active DESC, name";
