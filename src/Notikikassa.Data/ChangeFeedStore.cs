@@ -120,14 +120,14 @@ namespace Notikikassa.Data
             var type = x.ItemType == "service" ? "service" : x.ItemType == "product" ? "product" : throw new ValidationException("Неизвестный тип позиции из CRM.");
             var p = new object[]
             {
-                "@t", type, "@cat", categoryId, "@n", name, "@d", Nz(x.Description), "@sku", Nz(x.Sku), "@bc", Nz(x.Barcode),
+                "@t", type, "@cat", categoryId, "@n", name, "@d", Nz(x.Description), "@terms", Nz(x.SearchTerms), "@sku", Nz(x.Sku), "@bc", Nz(x.Barcode),
                 "@sp", x.SalePrice, "@pp", null, "@track", x.TrackingMode == "serialized" ? "serialized" : "quantity", "@a", x.IsActive ? 1 : 0, "@now", now, "@u", x.Uid
             };
             if (Id(c, "catalog_items", x.Uid) == null)
-                Exec(c, @"INSERT INTO catalog_items(uid,type,category_id,name,description,sku,barcode,sale_price_minor,purchase_price_minor,tracking_mode,is_active,created_at,updated_at,managed_by_crm)
-                          VALUES(@u,@t,@cat,@n,@d,@sku,@bc,@sp,@pp,@track,@a,@now,@now,1)", p);
+                Exec(c, @"INSERT INTO catalog_items(uid,type,category_id,name,description,search_terms,sku,barcode,sale_price_minor,purchase_price_minor,tracking_mode,is_active,created_at,updated_at,managed_by_crm)
+                          VALUES(@u,@t,@cat,@n,@d,@terms,@sku,@bc,@sp,@pp,@track,@a,@now,@now,1)", p);
             else
-                Exec(c, @"UPDATE catalog_items SET type=@t,category_id=@cat,name=@n,description=@d,sku=@sku,barcode=@bc,sale_price_minor=@sp,
+                Exec(c, @"UPDATE catalog_items SET type=@t,category_id=@cat,name=@n,description=@d,search_terms=@terms,sku=@sku,barcode=@bc,sale_price_minor=@sp,
                           tracking_mode=@track,is_active=@a,updated_at=@now,managed_by_crm=1 WHERE uid=@u", p);
             if (x.HasMainPhoto)
             {
